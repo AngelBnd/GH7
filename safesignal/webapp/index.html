@@ -15,6 +15,7 @@
     <header class="app-header">
       <img src="icons/icon.svg" alt="" class="logo" width="44" height="44" />
       <h1>SafeSignal</h1>
+      <a href="dashboard.html" class="header-link" id="dashboard-link">Dashboard</a>
     </header>
 
     <section class="card" id="pairing-card">
@@ -37,6 +38,11 @@
       <button id="manual-trigger-btn" class="btn btn-secondary" type="button">
         I'd like support now
       </button>
+    </section>
+
+    <section class="card">
+      <h2>Call someone right now</h2>
+      <div id="main-resources"></div>
     </section>
 
     <footer class="fine-print">
@@ -85,6 +91,12 @@
           <li><strong>1</strong> thing you can taste</li>
         </ul>
         <p>Take your time. There's no wrong way to do this.</p>
+      </section>
+
+      <!-- Always present during an alert, whatever the server manages to do. -->
+      <section class="overlay-resources">
+        <h2 class="visually-hidden">Call for support</h2>
+        <div id="overlay-resources"></div>
       </section>
 
       <section class="live-status" aria-live="polite">

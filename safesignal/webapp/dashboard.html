@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1f2933" />
+  <title>SafeSignal</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+</head>
+<body>
+  <main id="main-screen">
+    <header class="app-header">
+      <img src="icons/icon.svg" alt="" class="logo" width="44" height="44" />
+      <h1>SafeSignal</h1>
+    </header>
+
+    <p id="greeting" class="greeting"></p>
+
+    <!-- Today's check-in -->
+    <section class="card" id="checkin-card">
+      <h2>Today</h2>
+      <div id="checkin-body">
+        <p>Loading…</p>
+      </div>
+    </section>
+
+    <!-- Support / crisis resources — always present, not just after a check-in -->
+    <section class="card">
+      <h2>Support any time</h2>
+      <div id="resources"></div>
+      <a class="btn btn-secondary" href="index.html">Open the support screen</a>
+    </section>
+
+    <!-- Trusted contacts -->
+    <section class="card">
+      <h2>Your trusted contacts</h2>
+      <p>
+        These are the people SafeSignal calls and texts when you press your
+        button, in order.
+      </p>
+      <ul id="contact-list" class="contact-list"></ul>
+      <p id="no-contacts" class="hidden">
+        You haven't added anyone yet. That's okay — the crisis line above is
+        always here.
+      </p>
+
+      <form id="add-contact-form">
+        <label class="field">
+          <span>Their name</span>
+          <input type="text" id="new-label" placeholder="e.g. Sister" required />
+        </label>
+        <label class="field">
+          <span>Their phone</span>
+          <input type="tel" id="new-phone" placeholder="0812 3456 7890" required />
+        </label>
+        <p id="contact-error" class="error hidden" role="alert"></p>
+        <button type="submit" class="btn btn-secondary">Add contact</button>
+      </form>
+    </section>
+
+    <!-- Your journal -->
+    <section class="card">
+      <h2>Your journal</h2>
+      <p>Only you can read these.</p>
+      <div id="journal-list"></div>
+    </section>
+
+    <footer class="fine-print">
+      <button type="button" class="btn btn-quiet" id="signout-btn">Sign out</button>
+      <p>
+        Signing out won't stop your button from working — it stays paired to
+        this browser.
+      </p>
+    </footer>
+  </main>
+
+  <script src="shared.js"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>

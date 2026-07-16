@@ -24,6 +24,27 @@ const LOW_BATTERY_THRESHOLD = 20;   // percent
 const TRIGGER_FETCH_RETRIES = 4;    // total attempts to reach /trigger
 const GEO_TIMEOUT_MS = 4000;        // never let location slow the alert down
 
+// Authenticates /trigger while signed out. Written by signup/signin; survives
+// sign-out on purpose. Read directly rather than importing shared.js — this
+// file must not depend on the account layer.
+const DEVICE_TOKEN_KEY = "safesignal_device_token";
+
+// Crisis resources are BAKED IN, not fetched. The overlay renders with zero
+// connectivity, so anything it shows must already be on the device. The server
+// echoes these back on /trigger and they're refreshed then, but the offline
+// path never waits for that.
+//
+// 119 ext. 8 is dialed by the user's own handset via tel:, never by Twilio —
+// it's a short code on an emergency line (see contact_list() in main.py).
+// VERIFY this line is currently live before shipping.
+const DEFAULT_RESOURCES = [
+  {
+    label: "119 ext. 8",
+    tel: "119",
+    note: "Kemenkes crisis support — press 8 after the call connects.",
+  },
+];
+
 // --- DOM ---------------------------------------------------------------------
 const el = {
   connectBtn:      document.getElementById("connect-btn"),
@@ -35,6 +56,8 @@ const el = {
   overlay:         document.getElementById("grounding-overlay"),
   statusFeed:      document.getElementById("status-feed"),
   cancelBtn:       document.getElementById("cancel-btn"),
+  mainResources:   document.getElementById("main-resources"),
+  overlayResources: document.getElementById("overlay-resources"),
 };
 
 // --- State ---------------------------------------------------------------------
@@ -146,6 +169,7 @@ function startAlert(source) {
   // 1. Grounding UI first — synchronous, zero network dependency.
   el.overlay.classList.remove("hidden", "calmed");
   el.statusFeed.innerHTML = "";
+  renderResourceLinks(el.overlayResources, DEFAULT_RESOURCES);
   addStatusLine("Starting to reach your contact…");
 
   // 2. Everything else in parallel; none of it can block the overlay.
@@ -171,15 +195,31 @@ async function notifyServer(source) {
     location: await getLocationQuickly(),
   };
 
+  const headers = { "Content-Type": "application/json" };
+  const deviceToken = localStorage.getItem(DEVICE_TOKEN_KEY);
+  // No token is a supported case: an unpaired browser still triggers, and the
+  // server falls back to the default resources. Never gate this on sign-in.
+  if (deviceToken) headers["X-Device-Token"] = deviceToken;
+
   for (let attempt = 1; attempt <= TRIGGER_FETCH_RETRIES; attempt++) {
     if (!alertActive) return;        // cancelled while retrying
     try {
       const res = await fetch(SERVER_HTTP_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify(payload),
       });
-      if (res.ok) return;            // live updates now come over the socket
+      if (res.ok) {
+        // Refresh the on-screen number if the server has a newer one; the
+        // baked-in default already rendered, so this is a nicety, not a need.
+        try {
+          const data = await res.json();
+          if (data && data.resources && data.resources.length) {
+            renderResourceLinks(el.overlayResources, data.resources);
+          }
+        } catch { /* body isn't required */ }
+        return;                      // live updates now come over the socket
+      }
       throw new Error(`HTTP ${res.status}`);
     } catch (err) {
       console.warn(`/trigger attempt ${attempt} failed:`, err.message);
@@ -300,9 +340,36 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+// Renders tap-to-dial links. The handset places the call, which is why a short
+// code like 119 works here when Twilio can't dial it.
+function renderResourceLinks(container, resources) {
+  if (!container) return;
+  container.innerHTML = "";
+  for (const r of resources) {
+    const a = document.createElement("a");
+    a.className = "resource-link";
+    a.href = `tel:${r.tel}`;
+    const strong = document.createElement("strong");
+    strong.textContent = `Call ${r.label}`;
+    const note = document.createElement("span");
+    note.className = "resource-note";
+    note.textContent = r.note || "";
+    a.append(strong, note);
+    container.appendChild(a);
+  }
+}
+
 el.connectBtn.addEventListener("click", pairButton);
 el.manualBtn.addEventListener("click", () => startAlert("manual"));
 el.cancelBtn.addEventListener("click", cancelAlert);
+
+renderResourceLinks(el.mainResources, DEFAULT_RESOURCES);
+
+// Arrived from the check-in result's "Reach my contacts now" button. The user
+// tapped it; we're honoring that tap, not deciding for them.
+if (new URLSearchParams(location.search).get("reach") === "1") {
+  startAlert("manual");
+}
 
 if (!("bluetooth" in navigator)) {
   el.btUnsupported.classList.remove("hidden");

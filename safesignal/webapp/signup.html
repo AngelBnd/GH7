@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1f2933" />
+  <title>Create your SafeSignal account</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+</head>
+<body>
+  <main id="main-screen">
+    <header class="app-header">
+      <img src="icons/icon.svg" alt="" class="logo" width="44" height="44" />
+      <h1>SafeSignal</h1>
+    </header>
+
+    <!-- Step 1: account -->
+    <section class="card" id="step-account">
+      <h2>Create your account</h2>
+      <form id="account-form" novalidate>
+        <label class="field">
+          <span>Your name</span>
+          <input type="text" id="display-name" autocomplete="name" required />
+        </label>
+        <label class="field">
+          <span>Email</span>
+          <input type="email" id="email" autocomplete="email" required />
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input type="password" id="password" autocomplete="new-password"
+                 minlength="8" required />
+          <small>At least 8 characters.</small>
+        </label>
+        <label class="field">
+          <span>Time zone</span>
+          <select id="timezone">
+            <option value="Asia/Jakarta" selected>Jakarta (WIB)</option>
+            <option value="Asia/Makassar">Makassar (WITA)</option>
+            <option value="Asia/Jayapura">Jayapura (WIT)</option>
+            <option value="UTC">UTC</option>
+          </select>
+          <small>Your daily check-in resets at midnight in this zone.</small>
+        </label>
+        <p id="account-error" class="error hidden" role="alert"></p>
+        <button type="submit" class="btn btn-primary">Continue</button>
+      </form>
+      <p class="alt-action">
+        Already have an account? <a href="signin.html">Sign in</a>
+      </p>
+    </section>
+
+    <!-- Step 2: trusted contacts (skippable) -->
+    <section class="card hidden" id="step-contacts">
+      <h2>Who should we reach?</h2>
+      <p>
+        When you press your button, SafeSignal <strong>calls and texts</strong>
+        the people you list here — a phone call and a message saying you pressed
+        your button and could use support. Add anyone you'd want to hear from.
+      </p>
+
+      <div id="contact-rows"></div>
+      <button type="button" class="btn btn-secondary" id="add-contact-row">
+        Add another person
+      </button>
+
+      <p id="contacts-error" class="error hidden" role="alert"></p>
+
+      <div class="stack">
+        <button type="button" class="btn btn-primary" id="finish-with-contacts">
+          Finish setup
+        </button>
+        <!-- Skipping is a first-class path, not a dark pattern. A required
+             contact field is a wall in front of a crisis app. -->
+        <button type="button" class="btn btn-quiet" id="skip-contacts">
+          Skip for now
+        </button>
+      </div>
+
+      <p class="fine-print">
+        No contacts is fine — SafeSignal will show you
+        <span id="fallback-name">the crisis line</span> instead, and you can add
+        people any time from your dashboard.
+      </p>
+    </section>
+  </main>
+
+  <script src="shared.js"></script>
+  <script src="signup.js"></script>
+</body>
+</html>

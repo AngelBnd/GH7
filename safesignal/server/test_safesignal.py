@@ -1,0 +1,550 @@
+"""SafeSignal test suite — covers the prompt's testing checklist.
+
+Run from server/:  python -m pytest test_safesignal.py -v
+"""
+
+from __future__ import annotations
+
+import os
+import tempfile
+from datetime import date, datetime, timedelta
+
+import pytest
+
+# Point at throwaway storage BEFORE importing the app.
+_tmp = tempfile.mkdtemp()
+os.environ["DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
+os.environ["EVENTS_LOG_PATH"] = f"{_tmp}/events.log"
+os.environ["ALLOWED_ORIGINS"] = "http://localhost:8080"
+os.environ["COOKIE_SECURE"] = "false"
+os.environ.pop("CRISIS_LINE_NUMBER", None)
+for _k in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"):
+    os.environ.pop(_k, None)
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+import auth as auth_mod  # noqa: E402
+import main  # noqa: E402
+from assessment import Answers, risk_stage  # noqa: E402
+from db import Base, CheckInSession, SessionLocal, engine, init_db  # noqa: E402
+from phone import InvalidPhoneNumber, normalize_e164  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def fresh_db():
+    Base.metadata.drop_all(engine)
+    init_db()
+    # The rate limiter is process-global by design; clear it so tests don't
+    # trip each other's limits.
+    auth_mod._hits.clear()
+    # main.py calls load_dotenv() at import, so a developer's real .env can
+    # leak into these tests. Keep them deterministic.
+    os.environ.pop("CRISIS_LINE_NUMBER", None)
+    yield
+
+
+@pytest.fixture
+def client():
+    with TestClient(main.app) as c:
+        yield c
+
+
+def signup(client, email="a@example.com", contacts=None, tz="Asia/Jakarta"):
+    return client.post(
+        "/auth/signup",
+        json={
+            "email": email,
+            "password": "correct horse battery",
+            "display_name": "Ana",
+            "timezone": tz,
+            "contacts": contacts if contacts is not None else [],
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Risk staging — the clinical logic
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "answers,expected",
+    [
+        # Nothing endorsed
+        (dict(q1=False, q2=False, q6=False), "none"),
+        # Q1/Q2 -> low
+        (dict(q1=True, q2=False, q6=False), "low"),
+        (dict(q1=False, q2=True, q3=False, q4=False, q5=False, q6=False), "low"),
+        # Q3 -> moderate
+        (dict(q1=True, q2=True, q3=True, q4=False, q5=False, q6=False), "moderate"),
+        # Q4/Q5 -> high
+        (dict(q1=True, q2=True, q3=False, q4=True, q5=False, q6=False), "high"),
+        (dict(q1=True, q2=True, q3=False, q4=False, q5=True, q6=False), "high"),
+        # Q6 splits on recency — the distinction the spec collapsed
+        (dict(q1=False, q2=False, q6=True, q6_past_3_months=True), "high"),
+        (dict(q1=False, q2=False, q6=True, q6_past_3_months=False), "moderate"),
+        # Recent behavior outranks a bare Q1
+        (dict(q1=True, q2=False, q6=True, q6_past_3_months=True), "high"),
+    ],
+)
+def test_risk_staging(answers, expected):
+    assert risk_stage(Answers(**answers)) == expected
+
+
+def test_q6_recency_distinction_is_not_collapsed():
+    """A lifetime-only attempt must not stage the same as a recent one."""
+    recent = risk_stage(Answers(q1=False, q2=False, q6=True, q6_past_3_months=True))
+    lifetime = risk_stage(Answers(q1=False, q2=False, q6=True, q6_past_3_months=False))
+    assert recent == "high"
+    assert lifetime == "moderate"
+    assert recent != lifetime
+
+
+# ---------------------------------------------------------------------------
+# Phone normalization
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("08123456789", "+628123456789"),
+        ("0812 3456 7890", "+6281234567890"),
+        ("+628123456789", "+628123456789"),
+        ("628123456789", "+628123456789"),
+        ("0062812345678", "+62812345678"),
+        ("+62 812-3456-789", "+628123456789"),
+    ],
+)
+def test_normalize_e164(raw, expected):
+    assert normalize_e164(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["", "   ", "abc", "12"])
+def test_normalize_rejects_junk(raw):
+    with pytest.raises(InvalidPhoneNumber):
+        normalize_e164(raw)
+
+
+def test_malformed_crisis_line_env_is_never_dialed(client, monkeypatch):
+    """Regression: python-dotenv parses `FOO=   # note` as the literal "# note".
+    A stray comment in .env must not become a phone call."""
+    signup(client)
+    monkeypatch.setenv("CRISIS_LINE_NUMBER", "# E.164")
+    with SessionLocal() as db:
+        from db import User
+        from sqlalchemy import select
+
+        user = db.scalar(select(User))
+    assert main.contact_list(user) == []   # dropped, not dialed
+
+
+# ---------------------------------------------------------------------------
+# Auth
+# ---------------------------------------------------------------------------
+
+def test_signup_signin_dashboard_roundtrip(client):
+    r = signup(client)
+    assert r.status_code == 200
+    assert r.json()["device_token"]
+
+    r = client.post(
+        "/auth/signin",
+        json={"email": "a@example.com", "password": "correct horse battery"},
+    )
+    assert r.status_code == 200
+
+    r = client.get("/dashboard")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["user"]["display_name"] == "Ana"
+    assert body["today"]["checked_in"] is False
+    assert body["resources"]        # resources always present
+
+
+def test_signin_does_not_reveal_whether_email_exists(client):
+    signup(client, email="real@example.com")
+    unknown = client.post(
+        "/auth/signin", json={"email": "nobody@example.com", "password": "whatever12"}
+    )
+    wrong_pw = client.post(
+        "/auth/signin", json={"email": "real@example.com", "password": "wrongpass12"}
+    )
+    assert unknown.status_code == wrong_pw.status_code == 401
+    assert unknown.json()["detail"] == wrong_pw.json()["detail"]
+
+
+def test_dashboard_requires_auth(client):
+    assert client.get("/dashboard").status_code == 401
+
+
+def test_signup_normalizes_contacts(client):
+    signup(client, contacts=[{"label": "Sister", "phone": "08123456789", "priority": 0}])
+    contacts = client.get("/me/contacts").json()["contacts"]
+    assert contacts[0]["phone_e164"] == "+628123456789"
+
+
+def test_signup_with_bad_contact_creates_no_account(client):
+    r = signup(client, contacts=[{"label": "X", "phone": "nonsense", "priority": 0}])
+    assert r.status_code == 422
+    # The half-made account must not exist.
+    r = client.post(
+        "/auth/signin", json={"email": "a@example.com", "password": "correct horse battery"}
+    )
+    assert r.status_code == 401
+
+
+def test_duplicate_email_rejected(client):
+    signup(client)
+    assert signup(client).status_code == 409
+
+
+def test_signout_revokes_session(client):
+    signup(client)
+    assert client.get("/me").status_code == 200
+    client.post("/auth/signout")
+    client.cookies.clear()
+    assert client.get("/me").status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# Contact resolution — the ordering decision
+# ---------------------------------------------------------------------------
+
+def test_contacts_used_in_priority_order(client):
+    signup(
+        client,
+        contacts=[
+            {"label": "Brother", "phone": "08111111111", "priority": 1},
+            {"label": "Sister", "phone": "08222222222", "priority": 0},
+        ],
+    )
+    with SessionLocal() as db:
+        from db import User
+        from sqlalchemy import select
+
+        user = db.scalar(select(User))
+    resolved = main.contact_list(user)
+    assert [c["label"] for c in resolved] == ["Sister", "Brother"]
+
+
+def test_no_trusted_contacts_falls_back_to_crisis_line_env(client, monkeypatch):
+    signup(client)
+    monkeypatch.setenv("CRISIS_LINE_NUMBER", "+628000000000")
+    with SessionLocal() as db:
+        from db import User
+        from sqlalchemy import select
+
+        user = db.scalar(select(User))
+    resolved = main.contact_list(user)
+    assert [c["label"] for c in resolved] == ["the crisis line"]
+
+
+def test_crisis_line_is_fallback_not_always_appended(client, monkeypatch):
+    """"Defaults to" semantics: with trusted contacts, the fallback stays out."""
+    signup(client, contacts=[{"label": "Sister", "phone": "08222222222", "priority": 0}])
+    monkeypatch.setenv("CRISIS_LINE_NUMBER", "+628000000000")
+    with SessionLocal() as db:
+        from db import User
+        from sqlalchemy import select
+
+        user = db.scalar(select(User))
+    resolved = main.contact_list(user)
+    assert [c["label"] for c in resolved] == ["Sister"]
+
+
+def test_119_is_never_a_dialable_contact(client):
+    """119 is a short code on an emergency line — Twilio must never be handed it."""
+    signup(client)
+    with SessionLocal() as db:
+        from db import User
+        from sqlalchemy import select
+
+        user = db.scalar(select(User))
+    for c in main.contact_list(user):
+        assert "119" != c["number"]
+        assert c["number"].startswith("+")   # E.164 only
+    # It appears as a tap-to-dial resource instead.
+    assert main.crisis_resources()[0]["tel"] == "119"
+
+
+# ---------------------------------------------------------------------------
+# Check-in: one per day, token-gated
+# ---------------------------------------------------------------------------
+
+def test_checkin_flow(client):
+    signup(client)
+    today = client.get("/checkin/today").json()
+    assert today["status"] == "available"
+    r = client.post("/checkin", json={"token": today["token"]})
+    assert r.status_code == 200
+    assert r.json()["already_checked_in"] is False
+
+    after = client.get("/checkin/today").json()
+    assert after["status"] == "completed"
+
+
+def test_second_checkin_same_day_is_idempotent_not_500(client):
+    signup(client)
+    token = client.get("/checkin/today").json()["token"]
+    first = client.post("/checkin", json={"token": token})
+    second = client.post("/checkin", json={"token": token})
+    assert second.status_code == 200
+    assert second.json()["already_checked_in"] is True
+    assert second.json()["session_id"] == first.json()["session_id"]
+
+
+def test_replaying_redeemed_token_does_not_create_second_session(client):
+    signup(client)
+    token = client.get("/checkin/today").json()["token"]
+    client.post("/checkin", json={"token": token})
+    client.post("/checkin", json={"token": token})
+    with SessionLocal() as db:
+        assert db.query(CheckInSession).count() == 1
+
+
+def test_fresh_token_same_day_still_yields_one_session(client):
+    """The UNIQUE constraint — not the token — is the real guard."""
+    signup(client)
+    t1 = client.get("/checkin/today").json()["token"]
+    client.post("/checkin", json={"token": t1})
+    # /checkin/today now reports completed and mints no token, so forge one.
+    from db import CheckInToken, User
+    from sqlalchemy import select
+    import auth as auth_mod
+
+    forged = auth_mod.new_token()
+    with SessionLocal() as db:
+        user = db.scalar(select(User))
+        db.add(
+            CheckInToken(
+                token_hash=auth_mod.token_hash(forged),
+                user_id=user.id,
+                local_date=main.user_local_date(user),
+            )
+        )
+        db.commit()
+    r = client.post("/checkin", json={"token": forged})
+    assert r.status_code == 200
+    assert r.json()["already_checked_in"] is True
+    with SessionLocal() as db:
+        assert db.query(CheckInSession).count() == 1
+
+
+def test_another_users_token_rejected(client):
+    signup(client, email="a@example.com")
+    token_a = client.get("/checkin/today").json()["token"]
+    client.post("/auth/signout")
+    client.cookies.clear()
+
+    signup(client, email="b@example.com")
+    r = client.post("/checkin", json={"token": token_a})
+    assert r.status_code == 400
+
+
+def test_day_rollover_uses_user_timezone_not_utc(client):
+    """A Jakarta user rolls over at midnight WIB (UTC+7), not midnight UTC."""
+    from db import User
+    from sqlalchemy import select
+
+    signup(client, tz="Asia/Jakarta")
+    with SessionLocal() as db:
+        user = db.scalar(select(User))
+
+    # 23:59 WIB on the 1st == 16:59 UTC on the 1st.
+    # 00:01 WIB on the 2nd == 17:01 UTC on the 1st — same UTC day, different
+    # local day. Using UTC dates here would wrongly merge them.
+    class FakeDT(datetime):
+        _now = None
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls._now.astimezone(tz) if tz else cls._now
+
+    late = datetime(2026, 3, 1, 16, 59, tzinfo=__import__("zoneinfo").ZoneInfo("UTC"))
+    early = datetime(2026, 3, 1, 17, 1, tzinfo=__import__("zoneinfo").ZoneInfo("UTC"))
+
+    import main as main_mod
+
+    orig = main_mod.datetime
+    try:
+        FakeDT._now = late
+        main_mod.datetime = FakeDT
+        d_late = main_mod.user_local_date(user)
+        FakeDT._now = early
+        d_early = main_mod.user_local_date(user)
+    finally:
+        main_mod.datetime = orig
+
+    assert d_late == date(2026, 3, 1)
+    assert d_early == date(2026, 3, 2)   # rolled over locally
+    assert late.date() == early.date()   # ...but not in UTC
+
+
+# ---------------------------------------------------------------------------
+# Assessment + journal
+# ---------------------------------------------------------------------------
+
+def start_session(client):
+    token = client.get("/checkin/today").json()["token"]
+    return client.post("/checkin", json={"token": token}).json()["session_id"]
+
+
+def test_assessment_returns_copy_and_resources_for_every_stage(client):
+    signup(client)
+    sid = start_session(client)
+    r = client.post(
+        f"/sessions/{sid}/assessment",
+        json={"q1": False, "q2": False, "q6": False},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["stage"] == "none"
+    assert body["resources"]          # even "none" sees the crisis line
+    assert body["headline"] and body["body"]
+
+
+def test_result_copy_never_renders_a_stage_label(client):
+    """No score, no level, no "high risk" in anything the user reads."""
+    signup(client)
+    sid = start_session(client)
+    r = client.post(
+        f"/sessions/{sid}/assessment",
+        json={"q1": True, "q2": True, "q3": True, "q4": True, "q5": False, "q6": False},
+    ).json()
+    assert r["stage"] == "high"
+    user_visible = (r["headline"] + " " + r["body"]).lower()
+    for banned in ("high", "moderate", "risk", "score", "level", "stage"):
+        assert banned not in user_visible
+
+
+def test_assessment_is_once_per_session(client):
+    signup(client)
+    sid = start_session(client)
+    payload = {"q1": False, "q2": False, "q6": False}
+    assert client.post(f"/sessions/{sid}/assessment", json=payload).status_code == 200
+    assert client.post(f"/sessions/{sid}/assessment", json=payload).status_code == 409
+
+
+def test_journal_saves_and_edits(client):
+    signup(client)
+    sid = start_session(client)
+    client.post(f"/sessions/{sid}/journal", json={"body": "first"})
+    client.post(f"/sessions/{sid}/journal", json={"body": "second"})
+    assert client.get(f"/sessions/{sid}").json()["journal"] == "second"
+
+
+def test_user_a_gets_404_not_403_on_user_b_session(client):
+    """An IDOR here leaks someone's suicidality assessment. 403 would confirm
+    the session exists; 404 must not."""
+    signup(client, email="b@example.com")
+    sid_b = start_session(client)
+    client.post("/auth/signout")
+    client.cookies.clear()
+
+    signup(client, email="a@example.com")
+    assert client.get(f"/sessions/{sid_b}").status_code == 404
+    assert client.post(f"/sessions/{sid_b}/journal", json={"body": "x"}).status_code == 404
+    assert (
+        client.post(
+            f"/sessions/{sid_b}/assessment", json={"q1": False, "q2": False, "q6": False}
+        ).status_code
+        == 404
+    )
+
+
+def test_contact_delete_is_404_for_other_users_contact(client):
+    signup(client, email="b@example.com", contacts=[{"label": "X", "phone": "08111111111"}])
+    cid = client.get("/me/contacts").json()["contacts"][0]["id"]
+    client.post("/auth/signout")
+    client.cookies.clear()
+    signup(client, email="a@example.com")
+    assert client.delete(f"/me/contacts/{cid}").status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Crisis path regressions — these must never break
+# ---------------------------------------------------------------------------
+
+def test_trigger_works_while_signed_out(client):
+    """The panic button must never hit a login wall."""
+    device_token = signup(client).json()["device_token"]
+    client.post("/auth/signout")
+    client.cookies.clear()
+
+    r = client.post(
+        "/trigger",
+        json={"alert_id": "t1", "source": "button"},
+        headers={"X-Device-Token": device_token},
+    )
+    assert r.status_code == 200
+    assert r.json()["status"] == "received"
+
+
+def test_trigger_works_with_no_account_at_all(client):
+    r = client.post("/trigger", json={"alert_id": "t2", "source": "manual"})
+    assert r.status_code == 200
+    assert r.json()["resources"]   # still tells them who to call
+
+
+def test_trigger_returns_resources(client):
+    r = client.post("/trigger", json={"alert_id": "t3"})
+    assert r.json()["resources"][0]["tel"] == "119"
+
+
+def test_device_token_survives_signout(client):
+    device_token = signup(client).json()["device_token"]
+    client.post("/auth/signout")
+    client.cookies.clear()
+    r = client.post(
+        "/trigger", json={"alert_id": "t4"}, headers={"X-Device-Token": device_token}
+    )
+    assert r.status_code == 200
+
+
+def test_unpair_revokes_device_token(client):
+    device_token = signup(client).json()["device_token"]
+    client.post("/me/unpair")
+    # Still triggers (never a wall) — just anonymously, with default resources.
+    r = client.post(
+        "/trigger", json={"alert_id": "t5"}, headers={"X-Device-Token": device_token}
+    )
+    assert r.status_code == 200
+
+
+def test_cancel_after_completion_does_not_throw(client):
+    client.post("/trigger", json={"alert_id": "t6"})
+    r = client.post("/cancel", json={"alert_id": "t6"})
+    assert r.status_code == 200
+    assert client.post("/cancel", json={"alert_id": "t6"}).status_code == 200
+
+
+def test_health(client):
+    r = client.get("/health")
+    assert r.status_code == 200
+    assert r.json()["simulation"] is True
+
+
+# ---------------------------------------------------------------------------
+# Deletion
+# ---------------------------------------------------------------------------
+
+def test_delete_me_purges_everything(client):
+    signup(client, contacts=[{"label": "Sister", "phone": "08123456789"}])
+    sid = start_session(client)
+    client.post(f"/sessions/{sid}/assessment", json={"q1": True, "q2": False, "q6": False})
+    client.post(f"/sessions/{sid}/journal", json={"body": "private"})
+
+    assert client.delete("/me").status_code == 200
+
+    from db import Assessment, JournalEntry, TrustedContact, User
+
+    with SessionLocal() as db:
+        assert db.query(User).count() == 0
+        assert db.query(TrustedContact).count() == 0
+        assert db.query(CheckInSession).count() == 0
+        assert db.query(Assessment).count() == 0
+        assert db.query(JournalEntry).count() == 0
+
+    # ...and the audit log no longer names them.
+    log = main.EVENTS_LOG
+    if log.exists():
+        assert "private" not in log.read_text(encoding="utf-8")

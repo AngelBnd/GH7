@@ -5,7 +5,7 @@
  * cache-first. API calls (/trigger, /cancel, websockets) are never cached.
  */
 
-const CACHE_NAME = "safesignal-shell-v1";
+const CACHE_NAME = "safesignal-shell-v2";
 
 const SHELL = [
   "./",
@@ -14,6 +14,17 @@ const SHELL = [
   "./app.js",
   "./manifest.json",
   "./icons/icon.svg",
+  // Account pages. These need the network to be useful, but caching the shell
+  // means an offline user gets the app rather than a browser error page.
+  "./shared.js",
+  "./signup.html",
+  "./signup.js",
+  "./signin.html",
+  "./signin.js",
+  "./dashboard.html",
+  "./dashboard.js",
+  "./checkin.html",
+  "./checkin.js",
 ];
 
 self.addEventListener("install", (event) => {
@@ -41,8 +52,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Navigations carry query strings (e.g. checkin.html?session=5) that would
+  // otherwise miss the cached page.
+  const matchOpts = event.request.mode === "navigate" ? { ignoreSearch: true } : undefined;
+
   event.respondWith(
-    caches.match(event.request).then((cached) => {
+    caches.match(event.request, matchOpts).then((cached) => {
       if (cached) return cached;
       return fetch(event.request).then((response) => {
         // Opportunistically cache anything else from our origin.

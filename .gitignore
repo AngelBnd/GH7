@@ -1,0 +1,13 @@
+# Secrets — never commit Twilio credentials or contact numbers
+safesignal/server/.env
+
+# Contains suicidality assessments, journals, contacts, and location data.
+# Not encrypted at rest — see the privacy notes in safesignal/README.md.
+safesignal/server/*.db
+safesignal/server/events.log
+
+# Python
+__pycache__/
+.venv/
+*.pyc
+.pytest_cache/
