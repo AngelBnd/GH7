@@ -1,0 +1,230 @@
+/* SafeSignal — calm, low-stimulation UI.
+ * Muted palette, generous spacing, no flashing or saturated alert colors. */
+
+:root {
+  --bg: #f4f6f8;
+  --card: #ffffff;
+  --ink: #2d3a45;
+  --ink-soft: #5c6b78;
+  --accent: #4a7d8c;        /* muted teal — primary actions */
+  --accent-deep: #3c6774;
+  --overlay-bg: #1f2933;    /* deep calm blue-grey, not black */
+  --overlay-ink: #e8edf1;
+  --notice-bg: #fdf3e3;
+  --notice-ink: #7a5c1e;
+  --radius: 14px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+#main-screen {
+  max-width: 30rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 3rem;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0 1.5rem;
+}
+.app-header h1 {
+  font-size: 1.5rem;
+  font-weight: 600;
+  margin: 0;
+  letter-spacing: 0.01em;
+}
+.logo { display: block; }
+
+.card {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 1.25rem 1.25rem 1.5rem;
+  margin-bottom: 1.25rem;
+  box-shadow: 0 1px 3px rgba(45, 58, 69, 0.08);
+}
+.card h2 {
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin: 0 0 0.5rem;
+}
+.card p { margin: 0.4rem 0 0.9rem; color: var(--ink-soft); }
+
+/* ---- Buttons ---- */
+.btn {
+  display: block;
+  width: 100%;
+  padding: 0.9rem 1rem;
+  border: none;
+  border-radius: var(--radius);
+  font-size: 1.05rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 160ms ease;
+  touch-action: manipulation;
+}
+.btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover { background: var(--accent-deep); }
+.btn-primary:disabled { background: #9db4bc; cursor: default; }
+
+.btn-secondary {
+  background: #e6edf0;
+  color: var(--accent-deep);
+}
+.btn-secondary:hover { background: #d6e2e7; }
+
+.btn-cancel {
+  background: transparent;
+  color: var(--overlay-ink);
+  border: 2px solid rgba(232, 237, 241, 0.55);
+  margin-top: 2rem;
+}
+.btn-cancel:hover { background: rgba(232, 237, 241, 0.12); }
+
+/* ---- Status text ---- */
+.status { font-weight: 600; }
+.status-disconnected { color: var(--ink-soft); }
+.status-connecting   { color: #8a6d1f; }
+.status-connected    { color: #2e6e4e; }
+
+.battery { color: var(--ink-soft); font-size: 0.95rem; }
+
+.notice {
+  background: var(--notice-bg);
+  color: var(--notice-ink);
+  border-radius: 10px;
+  padding: 0.7rem 0.9rem;
+  font-size: 0.95rem;
+}
+
+.fine-print {
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  padding: 0 0.25rem;
+}
+
+.hidden { display: none !important; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ==== Grounding overlay ==== */
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--overlay-bg);
+  color: var(--overlay-ink);
+  overflow-y: auto;
+  z-index: 100;
+}
+.overlay-inner {
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: 2.25rem 1.5rem 3rem;
+  text-align: center;
+}
+
+.reassure {
+  font-size: 1.3rem;
+  font-weight: 600;
+  margin: 0 0 0.35rem;
+}
+.reassure-sub {
+  color: #aebac4;
+  font-size: 0.95rem;
+  margin: 0 0 2rem;
+}
+
+/* Breathing guide */
+.breathing-wrap { margin: 0 0 2.25rem; }
+
+.breathing-circle {
+  width: 7.5rem;
+  height: 7.5rem;
+  margin: 0 auto 1rem;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #7fa8b5, #4a7d8c);
+  animation: breathe 8s ease-in-out infinite;
+}
+@keyframes breathe {
+  0%, 100% { transform: scale(0.72); }
+  50%      { transform: scale(1.0); }
+}
+
+.breathing-text { font-size: 1.05rem; color: #cdd7de; margin: 0; }
+.breathing-text-static { display: none; }
+
+/* Reduced motion: no animated circle — static guidance instead. */
+@media (prefers-reduced-motion: reduce) {
+  .breathing-circle { display: none; }
+  .breathing-text { display: none; }
+  .breathing-text-static {
+    display: block;
+    font-size: 1.05rem;
+    color: #cdd7de;
+    margin: 0;
+  }
+}
+
+/* When the alert is cancelled we halt the animation via this class too. */
+.overlay.calmed .breathing-circle { animation: none; transform: scale(0.85); }
+
+.grounding-steps {
+  text-align: left;
+  background: rgba(232, 237, 241, 0.07);
+  border-radius: var(--radius);
+  padding: 1.1rem 1.35rem 1.25rem;
+  margin-bottom: 1.75rem;
+}
+.grounding-steps h2 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0 0 0.6rem;
+}
+.grounding-steps ul {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.6rem;
+}
+.grounding-steps li { padding: 0.25rem 0; font-size: 1rem; }
+.grounding-steps li strong {
+  display: inline-block;
+  width: 1.6rem;
+  color: #9fc3cf;
+}
+.grounding-steps p { color: #aebac4; font-size: 0.92rem; margin: 0; }
+
+/* Live status feed */
+.live-status ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+}
+.live-status li {
+  font-size: 0.95rem;
+  color: #cdd7de;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid rgba(232, 237, 241, 0.1);
+}
+.live-status li.status-error { color: #d9b48a; }
