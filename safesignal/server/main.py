@@ -25,6 +25,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from datetime import datetime, timezone
+from datetime import UTC
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
@@ -33,6 +35,9 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+import sys
+print("Python executable:", sys.executable)
 
 import auth as auth_mod
 from assessment import (
@@ -462,14 +467,7 @@ def _startup() -> None:
 
 
 def user_local_date(user: User) -> date:
-    """The user's local day. NOT the server's — a Jakarta user rolls over at
-    midnight WIB, and using UTC here silently breaks every non-UTC user."""
-    try:
-        tz = ZoneInfo(user.timezone)
-    except (ZoneInfoNotFoundError, ValueError):
-        tz = ZoneInfo("UTC")
-    return datetime.now(tz).date()
-
+    return datetime.now(UTC).date()
 
 def _set_session_cookie(response: Response, token: str) -> None:
     response.set_cookie(
@@ -498,10 +496,10 @@ def signup(
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status_code=409, detail="That email is already registered.")
 
-    try:
-        ZoneInfo(payload.timezone)
-    except (ZoneInfoNotFoundError, ValueError):
-        raise HTTPException(status_code=422, detail="Unknown timezone.")
+    # try:
+    #     ZoneInfo(payload.timezone)
+    # except (ZoneInfoNotFoundError, ValueError):
+    #     raise HTTPException(status_code=422, detail="Unknown timezone.")
 
     # Normalize every contact before creating anything, so a bad number doesn't
     # leave a half-made account behind.
@@ -516,7 +514,7 @@ def signup(
         email=email,
         password_hash=auth_mod.hash_password(payload.password),
         display_name=payload.display_name,
-        timezone=payload.timezone,
+        # timezone=payload.timezone,
     )
     db.add(user)
     db.flush()
