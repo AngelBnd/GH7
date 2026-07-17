@@ -1,135 +1,45 @@
 """SafeSignal backend.
 
-Crisis path (must never regress):
-  POST /trigger  — log, then call + SMS the caller's contacts via Twilio.
-                   Works SIGNED OUT via a device token. ACKs immediately.
-  POST /cancel   — log a cancellation; safe after the alert completed.
-  WS   /ws       — live status lines pushed to the web app.
-
-Accounts / daily check-in:
-  /auth/*, /me/*, /dashboard, /checkin/*, /sessions/*
+Endpoints:
+  POST /trigger  — log the event, then (in the background) call + SMS each
+                   configured contact via Twilio, continuing past failures.
+  POST /cancel   — log a cancellation and stop contacting anyone not yet
+                   reached. Safe to call even after the alert completed.
+  WS   /ws       — live, human-readable status lines pushed to the web app
+                   as each contact attempt happens.
 
 Design notes:
   * The web app shows grounding content locally and never waits on this
-    server; /trigger ACKs immediately and does Twilio work in the background.
-  * Missing Twilio credentials => SIMULATION mode: everything logs and streams,
-    no real calls. Keeps end-to-end testing possible without credentials.
+    server; /trigger therefore ACKs immediately and does the Twilio work in a
+    background task.
+  * If Twilio credentials are missing, the server runs in SIMULATION mode:
+    everything is logged and streamed, no real calls are placed. This keeps
+    end-to-end dev/testing possible without live credentials.
+  * Audit log is a JSON-lines flat file (events.log). Upgrade to a real DB
+    before production — flagged in the README.
 """
-
-from __future__ import annotations
 
 import asyncio
 import json
 import os
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from datetime import datetime, timezone
-from datetime import UTC
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
-
-import sys
-print("Python executable:", sys.executable)
-
-import auth as auth_mod
-from assessment import (
-    QUESTIONS,
-    Q6_FOLLOW_UP,
-    RESULT_COPY,
-    Answers,
-    applicable_questions,
-    risk_stage,
-)
-from db import (
-    Assessment,
-    AuthSession,
-    CheckInSession,
-    CheckInToken,
-    DeviceToken,
-    JournalEntry,
-    SessionLocal,
-    TrustedContact,
-    User,
-    init_db,
-    utcnow,
-)
-from phone import InvalidPhoneNumber, normalize_e164
+from pydantic import BaseModel
 
 load_dotenv()
 
 EVENTS_LOG = Path(os.getenv("EVENTS_LOG_PATH", "events.log"))
 
-TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
-TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
-TWILIO_FROM_NUMBER = os.getenv("TWILIO_FROM_NUMBER", "").strip()
+TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "")
+TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "")
+TWILIO_FROM_NUMBER = os.getenv("TWILIO_FROM_NUMBER", "")
 
-
-def _twilio_configured() -> bool:
-    """All three present, and the from-number is actually dialable.
-
-    A junk from-number (e.g. a stray dotenv comment) must degrade to simulation
-    mode rather than firing real calls from a nonsense caller ID.
-    """
-    if not (TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER):
-        return False
-    try:
-        normalize_e164(TWILIO_FROM_NUMBER)
-        return True
-    except InvalidPhoneNumber:
-        return False
-
-
-SIMULATION_MODE = not _twilio_configured()
-
-# ---------------------------------------------------------------------------
-# Crisis resources
-#
-# 119 ext. 8 (Kemenkes / SEJIWA) is DISPLAYED for the user to dial from their
-# own handset — it is deliberately NOT dialed by Twilio. Three reasons, any one
-# of which is disqualifying:
-#   1. `119` is a national short code, not an E.164 number. Twilio Programmable
-#      Voice dials E.164 destinations.
-#   2. Twilio blocks emergency-services dialing outside separately-provisioned
-#      products with registered-address requirements. 119 is Indonesia's health
-#      emergency line.
-#   3. `ext. 8` is a DTMF tone sent after an IVR answers, not part of the
-#      number — it would need <Play digits="8"/> timed against a menu we
-#      neither control nor can test without calling a live emergency line.
-# Routing it through the user's own dialer sidesteps all three.
-#
-# UNVERIFIED: 119 ext. 8 launched as SEJIWA, a COVID-era psychological support
-# line. Its current availability and hours must be confirmed against a current
-# Kemenkes source before this ships. See flag 1.
-# ---------------------------------------------------------------------------
-CRISIS_LINE_DISPLAY = os.getenv("CRISIS_LINE_DISPLAY", "119 ext. 8")
-CRISIS_LINE_TEL = os.getenv("CRISIS_LINE_TEL", "119")
-CRISIS_LINE_NOTE = os.getenv(
-    "CRISIS_LINE_NOTE",
-    "Kemenkes crisis support — press 8 after the call connects.",
-)
-
-
-def crisis_resources() -> list[dict]:
-    """Shown on every assessment result and in the grounding overlay.
-
-    Every stage sees these, including "none". Only prominence changes.
-    """
-    return [
-        {
-            "label": CRISIS_LINE_DISPLAY,
-            "tel": CRISIS_LINE_TEL,
-            "note": CRISIS_LINE_NOTE,
-        }
-    ]
-
+SIMULATION_MODE = not (TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER)
 
 # Spoken on the outbound call. Keep this plain-language, calm, and
 # non-clinical. Any wording change should be a deliberate, reviewed decision.
@@ -145,58 +55,35 @@ SMS_MESSAGE = (
     "SafeSignal: your contact pressed their SafeSignal button at {time} "
     "and could use your support. Please reach out to them soon.{location}"
 )
+import os
+from dotenv import load_dotenv # <-- 1. Import library pembaca .env
 
+# <-- 2. Jalankan fungsi ini di baris paling atas (sebelum app = FastAPI())
+load_dotenv() 
 
-def contact_list(user: Optional[User]) -> list[dict]:
-    """Who gets called, in order.
+# <-- 3. Cara mengambil datanya harus menggunakan os.getenv()
+TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID")
+TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN")
+TRUSTED_CONTACT_NUMBER = os.getenv("TRUSTED_CONTACT_NUMBER")
+TWILIO_FROM_NUMBER = os.getenv("TWILIO_FROM_NUMBER")
+CRISIS_LINE_NUMBER = os.getenv("CRISIS_LINE_NUMBER")
+
+def contact_list() -> list[dict]:
+    """Who gets contacted, in order.
 
     DELIBERATE ORDERING DECISION — do not change silently.
-
-    Current behavior, per "if not, then the call defaults to the Indonesian
-    hotline": the user's trusted contacts in priority order; and ONLY if they
-    have none do we fall back to CRISIS_LINE_NUMBER (an optional, dialable
-    E.164 line). This is "fallback" semantics, not "always also call the crisis
-    line" — the two are meaningfully different products and this one is a
-    reviewable choice, not an accident. See flag 2.
-
-    Note the fallback is usually EMPTY: 119 is not Twilio-dialable (see above),
-    so a user with no trusted contacts gets crisis_resources() on screen rather
-    than a placed call. That is the intended graceful degradation.
-
-    Direct emergency-services dialing stays out: VoIP emergency calling carries
-    legal/regulatory requirements (registered address, callback number) that
-    must be a visible, reviewed decision.
+    Current order: trusted contact first, then the crisis line. Direct
+    emergency-services dialing (911/112) is intentionally NOT here: VoIP
+    emergency calling carries legal/regulatory requirements (registered
+    address, callback number) that must be a visible, reviewed decision.
     """
-    contacts: list[dict] = []
-
-    if user is not None:
-        with SessionLocal() as db:
-            rows = db.scalars(
-                select(TrustedContact)
-                .where(TrustedContact.user_id == user.id)
-                .order_by(TrustedContact.priority, TrustedContact.id)
-            ).all()
-        contacts = [{"label": r.label, "number": r.phone_e164} for r in rows]
-
-    if not contacts:
-        fallback = (os.getenv("CRISIS_LINE_NUMBER") or "").strip()
-        if fallback:
-            # Never hand an unvalidated env var to the dialer. A malformed
-            # value here is a config error, not a number — fail loudly in the
-            # log rather than calling something nonsensical.
-            try:
-                contacts.append(
-                    {"label": "the crisis line", "number": normalize_e164(fallback)}
-                )
-            except InvalidPhoneNumber:
-                log_event(
-                    "config_error",
-                    {
-                        "error": "CRISIS_LINE_NUMBER is not a dialable E.164 number",
-                        "value": fallback,
-                    },
-                )
-
+    contacts = []
+    trusted = os.getenv("TRUSTED_CONTACT_NUMBER")
+    crisis = os.getenv("CRISIS_LINE_NUMBER")
+    if trusted:
+        contacts.append({"label": "your trusted contact", "number": trusted})
+    if crisis:
+        contacts.append({"label": "the crisis line", "number": crisis})
     return contacts
 
 
@@ -205,26 +92,13 @@ def contact_list(user: Optional[User]) -> list[dict]:
 # --------------------------------------------------------------------------
 
 def log_event(kind: str, detail: dict) -> None:
-    record = {"ts": datetime.now(timezone.utc).isoformat(), "kind": kind, **detail}
+    record = {
+        "ts": datetime.now(timezone.utc).isoformat(),
+        "kind": kind,
+        **detail,
+    }
     with EVENTS_LOG.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
-
-
-def purge_user_from_log(user_id: int) -> None:
-    """Rewrite events.log without this user's records (account deletion)."""
-    if not EVENTS_LOG.exists():
-        return
-    kept = []
-    with EVENTS_LOG.open("r", encoding="utf-8") as f:
-        for line in f:
-            try:
-                if json.loads(line).get("user_id") == user_id:
-                    continue
-            except json.JSONDecodeError:
-                pass
-            kept.append(line)
-    with EVENTS_LOG.open("w", encoding="utf-8") as f:
-        f.writelines(kept)
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
 # --------------------------------------------------------------------------
@@ -264,19 +138,24 @@ cancel_requested = asyncio.Event()
 # --------------------------------------------------------------------------
 
 def _twilio_client():
-    from twilio.rest import Client  # lazy: simulation mode needs no package config
+    from twilio.rest import Client  # imported lazily so simulation mode
+                                    # works without the package configured
     return Client(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN)
 
 
 def place_call(number: str) -> str:
+    """Synchronous Twilio voice call. Returns the call SID."""
     client = _twilio_client()
     twiml = f'<Response><Say voice="alice">{VOICE_MESSAGE}</Say></Response>'
-    return client.calls.create(to=number, from_=TWILIO_FROM_NUMBER, twiml=twiml).sid
+    call = client.calls.create(to=number, from_=TWILIO_FROM_NUMBER, twiml=twiml)
+    return call.sid
 
 
 def send_sms(number: str, body: str) -> str:
+    """Synchronous Twilio SMS. Returns the message SID."""
     client = _twilio_client()
-    return client.messages.create(to=number, from_=TWILIO_FROM_NUMBER, body=body).sid
+    msg = client.messages.create(to=number, from_=TWILIO_FROM_NUMBER, body=body)
+    return msg.sid
 
 
 def build_sms(trigger: "TriggerPayload") -> str:
@@ -292,20 +171,14 @@ def build_sms(trigger: "TriggerPayload") -> str:
 # Alert worker
 # --------------------------------------------------------------------------
 
-async def notify_contacts(trigger: "TriggerPayload", user_id: Optional[int]) -> None:
+async def notify_contacts(trigger: "TriggerPayload") -> None:
     """Call + SMS every configured contact, continuing past failures."""
-    user = None
-    if user_id is not None:
-        with SessionLocal() as db:
-            user = db.get(User, user_id)
-
-    contacts = contact_list(user)
+    contacts = contact_list()
     if not contacts:
         await manager.broadcast(
-            f"No trusted contacts are set up yet. You can call "
-            f"{CRISIS_LINE_DISPLAY} from this screen right now."
+            "No contacts are configured on the server — check .env."
         )
-        log_event("no_contacts", {"alert_id": trigger.alert_id, "user_id": user_id})
+        log_event("config_error", {"error": "no contacts configured"})
         return
 
     if SIMULATION_MODE:
@@ -319,24 +192,20 @@ async def notify_contacts(trigger: "TriggerPayload", user_id: Optional[int]) -> 
 
     for contact in contacts:
         if cancel_requested.is_set():
-            await manager.broadcast(f"Alert cancelled — skipping {contact['label']}.")
-            log_event(
-                "contact_skipped",
-                {
-                    "alert_id": trigger.alert_id,
-                    "user_id": user_id,
-                    "contact": contact["label"],
-                    "reason": "cancelled",
-                },
+            await manager.broadcast(
+                f"Alert cancelled — skipping {contact['label']}."
             )
+            log_event("contact_skipped", {
+                "alert_id": trigger.alert_id,
+                "contact": contact["label"],
+                "reason": "cancelled",
+            })
             continue
 
         await manager.broadcast(f"Reaching out to {contact['label']}…")
 
-        for channel, action in (
-            ("call", place_call),
-            ("sms", lambda n: send_sms(n, sms_body)),
-        ):
+        for channel, action in (("call", place_call),
+                                ("sms", lambda n: send_sms(n, sms_body))):
             try:
                 if SIMULATION_MODE:
                     sid = f"SIMULATED-{channel}"
@@ -345,28 +214,20 @@ async def notify_contacts(trigger: "TriggerPayload", user_id: Optional[int]) -> 
                     # Twilio SDK is blocking — keep it off the event loop.
                     sid = await asyncio.to_thread(action, contact["number"])
                 any_success = True
-                log_event(
-                    f"{channel}_placed",
-                    {
-                        "alert_id": trigger.alert_id,
-                        "user_id": user_id,
-                        "contact": contact["label"],
-                        "sid": sid,
-                    },
-                )
+                log_event(f"{channel}_placed", {
+                    "alert_id": trigger.alert_id,
+                    "contact": contact["label"],
+                    "sid": sid,
+                })
                 verb = "Phone call placed to" if channel == "call" else "Text message sent to"
                 await manager.broadcast(f"{verb} {contact['label']}.")
             except Exception as exc:  # noqa: BLE001 — one failure must never
                                       # stop the remaining contacts/channels
-                log_event(
-                    f"{channel}_failed",
-                    {
-                        "alert_id": trigger.alert_id,
-                        "user_id": user_id,
-                        "contact": contact["label"],
-                        "error": str(exc),
-                    },
-                )
+                log_event(f"{channel}_failed", {
+                    "alert_id": trigger.alert_id,
+                    "contact": contact["label"],
+                    "error": str(exc),
+                })
                 noun = "phone call to" if channel == "call" else "text message to"
                 await manager.broadcast(
                     f"Couldn't complete the {noun} {contact['label']} — "
@@ -377,42 +238,19 @@ async def notify_contacts(trigger: "TriggerPayload", user_id: Optional[int]) -> 
         await manager.broadcast("All contact steps finished.")
     else:
         await manager.broadcast(
-            f"None of the contact steps went through. If you can, please call "
-            f"someone you trust, or {CRISIS_LINE_DISPLAY}, directly."
+            "None of the contact steps went through. If you can, please call "
+            "someone you trust directly."
         )
-    log_event(
-        "alert_finished",
-        {
-            "alert_id": trigger.alert_id,
-            "user_id": user_id,
-            "any_success": any_success,
-            "cancelled": cancel_requested.is_set(),
-        },
-    )
+    log_event("alert_finished", {
+        "alert_id": trigger.alert_id,
+        "any_success": any_success,
+        "cancelled": cancel_requested.is_set(),
+    })
 
 
 # --------------------------------------------------------------------------
-# Schemas
+# API
 # --------------------------------------------------------------------------
-
-class ContactIn(BaseModel):
-    label: str = Field(min_length=1, max_length=80)
-    phone: str
-    priority: int = 0
-
-
-class SignupPayload(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=8, max_length=200)
-    display_name: str = Field(min_length=1, max_length=80)
-    timezone: str = "Asia/Jakarta"
-    contacts: list[ContactIn] = []   # skippable — see /auth/signup
-
-
-class SigninPayload(BaseModel):
-    email: EmailStr
-    password: str
-
 
 class TriggerPayload(BaseModel):
     alert_id: Optional[str] = None
@@ -425,512 +263,32 @@ class CancelPayload(BaseModel):
     alert_id: Optional[str] = None
 
 
-class CheckInPayload(BaseModel):
-    token: str
-
-
-class AssessmentPayload(BaseModel):
-    q1: bool
-    q2: bool
-    q3: Optional[bool] = None
-    q4: Optional[bool] = None
-    q5: Optional[bool] = None
-    q6: Optional[bool] = None
-    q6_past_3_months: Optional[bool] = None
-
-
-class JournalPayload(BaseModel):
-    body: str = Field(default="", max_length=20000)
-
-
-# --------------------------------------------------------------------------
-# App
-# --------------------------------------------------------------------------
-
 app = FastAPI(title="SafeSignal server")
 
-# Cookie auth means credentials cross the origin boundary, so "*" cannot ship.
-# Serve the PWA and this API from the same registrable domain.
-_origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:8080").split(",") if o.strip()]
+# The PWA is typically served from a different origin (e.g. ngrok/Caddy).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=_origins,
+    allow_origins=["*"],  # Mengizinkan semua origin (termasuk localhost:8080 kamu)
     allow_credentials=True,
-    allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["Content-Type", auth_mod.DEVICE_TOKEN_HEADER],
+    allow_methods=["*"],  # Mengizinkan semua method termasuk POST dan OPTIONS
+    allow_headers=["*"],  # Mengizinkan semua header
 )
 
 
-@app.on_event("startup")
-def _startup() -> None:
-    init_db()
-
-
-def user_local_date(user: User) -> date:
-    return datetime.now(UTC).date()
-
-def _set_session_cookie(response: Response, token: str) -> None:
-    response.set_cookie(
-        auth_mod.SESSION_COOKIE,
-        token,
-        httponly=True,
-        secure=auth_mod.COOKIE_SECURE,
-        samesite="lax",
-        max_age=int(auth_mod.SESSION_TTL.total_seconds()),
-        path="/",
-    )
-
-
-# ---- Auth -----------------------------------------------------------------
-
-@app.post("/auth/signup")
-def signup(
-    payload: SignupPayload,
-    request: Request,
-    response: Response,
-    db: Session = Depends(auth_mod.get_db),
-):
-    auth_mod.rate_limit_auth(request, payload.email)
-
-    email = payload.email.lower()
-    if db.scalar(select(User).where(User.email == email)):
-        raise HTTPException(status_code=409, detail="That email is already registered.")
-
-    # try:
-    #     ZoneInfo(payload.timezone)
-    # except (ZoneInfoNotFoundError, ValueError):
-    #     raise HTTPException(status_code=422, detail="Unknown timezone.")
-
-    # Normalize every contact before creating anything, so a bad number doesn't
-    # leave a half-made account behind.
-    normalized = []
-    for c in payload.contacts:
-        try:
-            normalized.append((c.label, normalize_e164(c.phone), c.priority))
-        except InvalidPhoneNumber as e:
-            raise HTTPException(status_code=422, detail=str(e))
-
-    user = User(
-        email=email,
-        password_hash=auth_mod.hash_password(payload.password),
-        display_name=payload.display_name,
-        # timezone=payload.timezone,
-    )
-    db.add(user)
-    db.flush()
-
-    for label, e164, priority in normalized:
-        db.add(
-            TrustedContact(
-                user_id=user.id, label=label, phone_e164=e164, priority=priority
-            )
-        )
-    db.commit()
-
-    token = auth_mod.issue_auth_session(db, user)
-    _set_session_cookie(response, token)
-    device_token = auth_mod.issue_device_token(db, user)
-
-    log_event("signup", {"user_id": user.id, "contacts": len(normalized)})
-    return {
-        "user": {"id": user.id, "display_name": user.display_name, "email": user.email},
-        "device_token": device_token,
-        "contacts_configured": len(normalized),
-    }
-
-
-@app.post("/auth/signin")
-def signin(
-    payload: SigninPayload,
-    request: Request,
-    response: Response,
-    db: Session = Depends(auth_mod.get_db),
-):
-    auth_mod.rate_limit_auth(request, payload.email)
-
-    user = db.scalar(select(User).where(User.email == payload.email.lower()))
-    if user is None or user.deleted_at is not None:
-        auth_mod.dummy_verify()   # equalize timing; don't leak account existence
-        raise HTTPException(status_code=401, detail="Email or password is incorrect.")
-    if not auth_mod.verify_password(user.password_hash, payload.password):
-        raise HTTPException(status_code=401, detail="Email or password is incorrect.")
-
-    token = auth_mod.issue_auth_session(db, user)   # fresh token on every sign-in
-    _set_session_cookie(response, token)
-    device_token = auth_mod.issue_device_token(db, user)
-
-    return {
-        "user": {"id": user.id, "display_name": user.display_name, "email": user.email},
-        "device_token": device_token,
-    }
-
-
-@app.post("/auth/signout")
-def signout(
-    response: Response,
-    db: Session = Depends(auth_mod.get_db),
-    user: User = Depends(auth_mod.current_user),
-):
-    # Revoke auth sessions only. Device tokens deliberately survive sign-out —
-    # the panic button must keep working. Unpair explicitly to revoke those.
-    for row in db.scalars(
-        select(AuthSession).where(
-            AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None)
-        )
-    ).all():
-        row.revoked_at = utcnow().replace(tzinfo=None)
-    db.commit()
-    response.delete_cookie(auth_mod.SESSION_COOKIE, path="/")
-    return {"status": "signed_out"}
-
-
-@app.get("/me")
-def me(user: User = Depends(auth_mod.current_user)):
-    return {
-        "id": user.id,
-        "email": user.email,
-        "display_name": user.display_name,
-        "timezone": user.timezone,
-    }
-
-
-@app.delete("/me")
-def delete_me(
-    response: Response,
-    db: Session = Depends(auth_mod.get_db),
-    user: User = Depends(auth_mod.current_user),
-):
-    """Real deletion, not a soft delete — rows are gone, log lines are gone."""
-    user_id = user.id
-    db.delete(user)   # cascades to contacts, sessions, assessments, journals
-    db.commit()
-    purge_user_from_log(user_id)
-    response.delete_cookie(auth_mod.SESSION_COOKIE, path="/")
-    return {"status": "deleted"}
-
-
-@app.post("/me/device-token")
-def mint_device_token(
-    db: Session = Depends(auth_mod.get_db), user: User = Depends(auth_mod.current_user)
-):
-    return {"device_token": auth_mod.issue_device_token(db, user)}
-
-
-@app.post("/me/unpair")
-def unpair(
-    db: Session = Depends(auth_mod.get_db), user: User = Depends(auth_mod.current_user)
-):
-    for row in db.scalars(
-        select(DeviceToken).where(
-            DeviceToken.user_id == user.id, DeviceToken.revoked_at.is_(None)
-        )
-    ).all():
-        row.revoked_at = utcnow().replace(tzinfo=None)
-    db.commit()
-    return {"status": "unpaired"}
-
-
-# ---- Contacts --------------------------------------------------------------
-
-def _contacts_of(db: Session, user: User) -> list[dict]:
-    rows = db.scalars(
-        select(TrustedContact)
-        .where(TrustedContact.user_id == user.id)
-        .order_by(TrustedContact.priority, TrustedContact.id)
-    ).all()
-    return [
-        {"id": r.id, "label": r.label, "phone_e164": r.phone_e164, "priority": r.priority}
-        for r in rows
-    ]
-
-
-@app.get("/me/contacts")
-def list_contacts(
-    db: Session = Depends(auth_mod.get_db), user: User = Depends(auth_mod.current_user)
-):
-    return {"contacts": _contacts_of(db, user)}
-
-
-@app.post("/me/contacts")
-def add_contact(
-    payload: ContactIn,
-    db: Session = Depends(auth_mod.get_db),
-    user: User = Depends(auth_mod.current_user),
-):
-    try:
-        e164 = normalize_e164(payload.phone)
-    except InvalidPhoneNumber as e:
-        raise HTTPException(status_code=422, detail=str(e))
-    row = TrustedContact(
-        user_id=user.id, label=payload.label, phone_e164=e164, priority=payload.priority
-    )
-    db.add(row)
-    db.commit()
-    # Echo the normalized number back so the user can see what we'll actually dial.
-    return {"id": row.id, "label": row.label, "phone_e164": e164, "priority": row.priority}
-
-
-@app.delete("/me/contacts/{contact_id}")
-def delete_contact(
-    contact_id: int,
-    db: Session = Depends(auth_mod.get_db),
-    user: User = Depends(auth_mod.current_user),
-):
-    row = db.get(TrustedContact, contact_id)
-    # 404 (not 403) on someone else's row — a 403 would confirm it exists.
-    if row is None or row.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Not found")
-    db.delete(row)
-    db.commit()
-    return {"status": "deleted"}
-
-
-# ---- Check-in --------------------------------------------------------------
-
-@app.get("/checkin/today")
-def checkin_today(
-    db: Session = Depends(auth_mod.get_db), user: User = Depends(auth_mod.current_user)
-):
-    today = user_local_date(user)
-    existing = db.scalar(
-        select(CheckInSession).where(
-            CheckInSession.user_id == user.id, CheckInSession.local_date == today
-        )
-    )
-    if existing:
-        return {"status": "completed", "session_id": existing.id, "local_date": str(today)}
-
-    token = auth_mod.new_token()
-    db.add(
-        CheckInToken(
-            token_hash=auth_mod.token_hash(token), user_id=user.id, local_date=today
-        )
-    )
-    db.commit()
-    return {"status": "available", "token": token, "local_date": str(today)}
-
-
-@app.post("/checkin")
-def checkin(
-    payload: CheckInPayload,
-    db: Session = Depends(auth_mod.get_db),
-    user: User = Depends(auth_mod.current_user),
-):
-    today = user_local_date(user)
-    row = db.scalar(
-        select(CheckInToken).where(
-            CheckInToken.token_hash == auth_mod.token_hash(payload.token)
-        )
-    )
-    if row is None or row.user_id != user.id or row.local_date != today:
-        raise HTTPException(status_code=400, detail="That check-in link isn't valid today.")
-    if row.redeemed_at is not None:
-        # Already used. Hand back the session it made rather than erroring —
-        # a double-submit from a flaky connection isn't the user's problem.
-        existing = db.scalar(
-            select(CheckInSession).where(
-                CheckInSession.user_id == user.id, CheckInSession.local_date == today
-            )
-        )
-        if existing:
-            return {"session_id": existing.id, "already_checked_in": True}
-        raise HTTPException(status_code=400, detail="That check-in link isn't valid today.")
-
-    row.redeemed_at = utcnow().replace(tzinfo=None)
-    session = CheckInSession(user_id=user.id, local_date=today)
-    db.add(session)
-    try:
-        db.commit()
-    except IntegrityError:
-        # UNIQUE(user_id, local_date) fired — a concurrent request won the race.
-        # Idempotent: return the session that exists, not a 500.
-        db.rollback()
-        existing = db.scalar(
-            select(CheckInSession).where(
-                CheckInSession.user_id == user.id, CheckInSession.local_date == today
-            )
-        )
-        if existing is None:
-            raise HTTPException(status_code=500, detail="Could not start check-in.")
-        return {"session_id": existing.id, "already_checked_in": True}
-
-    log_event("checkin_started", {"user_id": user.id, "session_id": session.id})
-    return {"session_id": session.id, "already_checked_in": False}
-
-
-@app.get("/assessment/questions")
-def assessment_questions():
-    return {"questions": QUESTIONS, "q6_follow_up": Q6_FOLLOW_UP}
-
-
-@app.get("/assessment/result-copy/{stage}")
-def assessment_result_copy(stage: str):
-    """Result copy for a stage, so the standalone /help page can reuse the
-    exact wording rather than keeping a second copy of it.
-
-    Public and read-only: it returns no user data, and someone who wants the
-    professional-help page shouldn't need an account to see it.
-    """
-    copy = RESULT_COPY.get(stage)
-    if copy is None:
-        raise HTTPException(status_code=404, detail="Not found")
-    return {**copy, "resources": crisis_resources()}
-
-
-def _owned_session(db: Session, user: User, session_id: int) -> CheckInSession:
-    row = db.get(CheckInSession, session_id)
-    # 404, never 403 — a 403 confirms the session exists and leaks that
-    # someone else checked in. This is an assessment of suicidality.
-    if row is None or row.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Not found")
-    return row
-
-
-@app.post("/sessions/{session_id}/assessment")
-def submit_assessment(
-    session_id: int,
-    payload: AssessmentPayload,
-    db: Session = Depends(auth_mod.get_db),
-    user: User = Depends(auth_mod.current_user),
-):
-    session = _owned_session(db, user, session_id)
-
-    if db.scalar(select(Assessment).where(Assessment.session_id == session.id)):
-        raise HTTPException(status_code=409, detail="Already answered for this session.")
-
-    answers = Answers(**payload.model_dump())
-    stage = risk_stage(answers)
-
-    db.add(
-        Assessment(
-            session_id=session.id, answers=payload.model_dump(), risk_stage=stage
-        )
-    )
-    session.completed_at = utcnow().replace(tzinfo=None)
-    db.commit()
-
-    # The stage is logged for auditing but never rendered to the user as a
-    # label, score, or level.
-    log_event(
-        "assessment", {"user_id": user.id, "session_id": session.id, "stage": stage}
-    )
-
-    copy = RESULT_COPY[stage]
-    return {
-        "stage": stage,                       # routing only — never shown as text
-        "headline": copy["headline"],
-        "body": copy["body"],
-        "next_step": copy["next_step"],       # "collect_contact" | "professional_help"
-        "offer_reach_button": copy["offer_reach_button"],
-        "resources": crisis_resources(),      # every stage, including "none"
-    }
-
-
-@app.post("/sessions/{session_id}/journal")
-def submit_journal(
-    session_id: int,
-    payload: JournalPayload,
-    db: Session = Depends(auth_mod.get_db),
-    user: User = Depends(auth_mod.current_user),
-):
-    session = _owned_session(db, user, session_id)
-    row = db.scalar(select(JournalEntry).where(JournalEntry.session_id == session.id))
-    if row is None:
-        row = JournalEntry(session_id=session.id, body=payload.body)
-        db.add(row)
-    else:
-        row.body = payload.body    # editable after the fact
-    db.commit()
-    return {"status": "saved", "updated_at": str(row.updated_at)}
-
-
-@app.get("/sessions/{session_id}")
-def get_session(
-    session_id: int,
-    db: Session = Depends(auth_mod.get_db),
-    user: User = Depends(auth_mod.current_user),
-):
-    session = _owned_session(db, user, session_id)
-    a = db.scalar(select(Assessment).where(Assessment.session_id == session.id))
-    j = db.scalar(select(JournalEntry).where(JournalEntry.session_id == session.id))
-    return {
-        "id": session.id,
-        "local_date": str(session.local_date),
-        "completed": session.completed_at is not None,
-        "has_assessment": a is not None,
-        "journal": j.body if j else "",
-    }
-
-
-@app.get("/dashboard")
-def dashboard(
-    db: Session = Depends(auth_mod.get_db), user: User = Depends(auth_mod.current_user)
-):
-    today = user_local_date(user)
-    today_session = db.scalar(
-        select(CheckInSession).where(
-            CheckInSession.user_id == user.id, CheckInSession.local_date == today
-        )
-    )
-    recent = db.scalars(
-        select(CheckInSession)
-        .where(CheckInSession.user_id == user.id)
-        .order_by(CheckInSession.local_date.desc())
-        .limit(14)
-    ).all()
-
-    sessions = []
-    for s in recent:
-        j = db.scalar(select(JournalEntry).where(JournalEntry.session_id == s.id))
-        sessions.append(
-            {
-                "id": s.id,
-                "local_date": str(s.local_date),
-                "journal": j.body if j else "",
-            }
-        )
-
-    # No streaks, no "you missed 3 days". A missed day is not a failure state.
-    return {
-        "user": {"display_name": user.display_name, "timezone": user.timezone},
-        "today": {
-            "local_date": str(today),
-            "checked_in": today_session is not None,
-            "session_id": today_session.id if today_session else None,
-        },
-        "contacts": _contacts_of(db, user),
-        "recent_sessions": sessions,
-        "resources": crisis_resources(),
-    }
-
-
-# ---- Crisis path (unchanged contract) --------------------------------------
-
 @app.post("/trigger")
-async def trigger(
-    payload: TriggerPayload,
-    user: Optional[User] = Depends(auth_mod.trigger_user),
-):
-    # No sign-in required, by design. An unpaired browser still triggers and
-    # still gets the resources back.
+async def trigger(payload: TriggerPayload):
     cancel_requested.clear()
-    detail = payload.model_dump()
-    detail["user_id"] = user.id if user else None
-    log_event("trigger", detail)
-
+    log_event("trigger", payload.model_dump())
     # ACK immediately; Twilio work happens in the background and streams
     # progress over /ws. The web app never blocks on this response.
-    asyncio.create_task(notify_contacts(payload, user.id if user else None))
-    return {
-        "status": "received",
-        "simulation": SIMULATION_MODE,
-        "resources": crisis_resources(),
-    }
+    asyncio.create_task(notify_contacts(payload))
+    return {"status": "received", "simulation": SIMULATION_MODE}
 
 
 @app.post("/cancel")
 async def cancel(payload: CancelPayload):
-    # Must never throw, even if called after the alert already completed.
+    # Must never throw, even if called after the alert already completed —
+    # the flag is simply set and logged either way.
     cancel_requested.set()
     log_event("cancel", payload.model_dump())
     await manager.broadcast("Cancellation received.")
@@ -942,6 +300,8 @@ async def websocket_endpoint(ws: WebSocket):
     await manager.connect(ws)
     try:
         while True:
+            # We don't expect inbound messages; this keeps the socket alive
+            # and lets us notice disconnects.
             await ws.receive_text()
     except WebSocketDisconnect:
         manager.disconnect(ws)
@@ -949,10 +309,13 @@ async def websocket_endpoint(ws: WebSocket):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "simulation": SIMULATION_MODE}
+    return {
+        "status": "ok",
+        "simulation": SIMULATION_MODE,
+        "contacts_configured": len(contact_list()),
+    }
 
 
 if __name__ == "__main__":
     import uvicorn
-
     uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
