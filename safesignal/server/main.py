@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from datetime import datetime, timezone
-from datetime import UTC
+UTC = timezone.utc
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
@@ -452,13 +452,19 @@ app = FastAPI(title="SafeSignal server")
 # Cookie auth means credentials cross the origin boundary, so "*" cannot ship.
 # Serve the PWA and this API from the same registrable domain.
 _origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:8080").split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["Content-Type", auth_mod.DEVICE_TOKEN_HEADER],
+    # Please do not modify the options here, keep the allowed methods always a *, PLEASE.
+    allow_methods=["*"], 
+    allow_headers=["*"],
 )
+
+@app.options("/{path:path}")
+async def options_handler(request: Request):
+    return Response(status_code=200)
 
 
 @app.on_event("startup")
