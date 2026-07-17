@@ -49,7 +49,7 @@ export default function CheckIn() {
         throw err;
       }
     },
-    [navigate]
+    [navigate],
   );
 
   // ---- Boot -------------------------------------------------------------
@@ -89,7 +89,7 @@ export default function CheckIn() {
           setJournal(
             localStorage.getItem(draftKey(today.session_id)) ||
               (s ? s.journal : "") ||
-              ""
+              "",
           );
           setShowAssessment(false);
           setLoading(false);
@@ -150,8 +150,12 @@ export default function CheckIn() {
     if (payload.q1 === null || payload.q2 === null) {
       return setFormError("Please answer the first two questions.");
     }
-    if (payload.q6 === null) return setFormError("Please answer the last question.");
-    if (payload.q2 === true && [payload.q3, payload.q4, payload.q5].includes(null)) {
+    if (payload.q6 === null)
+      return setFormError("Please answer the last question.");
+    if (
+      payload.q2 === true &&
+      [payload.q3, payload.q4, payload.q5].includes(null)
+    ) {
       return setFormError("Please answer each question above.");
     }
     if (payload.q6 === true && payload.q6_past_3_months === null) {
@@ -194,7 +198,7 @@ export default function CheckIn() {
       setJournalNote("Saved.");
     } catch {
       setJournalNote(
-        "Couldn't save that just now — your writing is still here on this device."
+        "Couldn't save that just now — your writing is still here on this device.",
       );
     }
   }
@@ -213,18 +217,29 @@ export default function CheckIn() {
   return (
     <main id="main-screen">
       <header className="app-header">
-        <img src="/icons/icon.svg" alt="" className="logo" width="44" height="44" />
-        <h1>SafeSignal</h1>
+        <img
+          src="/icons/icon.svg"
+          alt=""
+          className="logo"
+          width="44"
+          height="44"
+        />
+        <h1>Selfty</h1>
       </header>
 
-      {pageError && <p className="error" role="alert">{pageError}</p>}
+      {pageError && (
+        <p className="error" role="alert">
+          {pageError}
+        </p>
+      )}
 
       {showAssessment && (
         <section className="card">
           <h2>A few questions</h2>
           <p>
-            These are the same questions used by clinicians and helplines. Answer
-            however is true for you — nothing here is graded, and only you see it.
+            These are the same questions used by clinicians and helplines.
+            Answer however is true for you — nothing here is graded, and only
+            you see it.
           </p>
           <form onSubmit={submitAssessment}>
             {questions.map((q) => (
@@ -255,7 +270,11 @@ export default function CheckIn() {
                 )}
               </div>
             ))}
-            {formError && <p className="error" role="alert">{formError}</p>}
+            {formError && (
+              <p className="error" role="alert">
+                {formError}
+              </p>
+            )}
             <button type="submit" className="btn btn-primary">
               Done
             </button>
@@ -292,15 +311,28 @@ export default function CheckIn() {
         <section className="card">
           <h2>Anything you want to write down?</h2>
           <p>
-            Optional, and only you can read it. Write as much or as little as you
-            like.
+            Optional, and only you can read it. Write as much or as little as
+            you like.
           </p>
           <label className="field">
             <span className="visually-hidden">Journal entry</span>
-            <textarea rows={8} placeholder="Today…" value={journal} onChange={onJournalChange} />
+            <textarea
+              rows={8}
+              placeholder="Today…"
+              value={journal}
+              onChange={onJournalChange}
+            />
           </label>
-          {journalNote && <p className="hint" role="status">{journalNote}</p>}
-          <button type="button" className="btn btn-primary" onClick={saveJournal}>
+          {journalNote && (
+            <p className="hint" role="status">
+              {journalNote}
+            </p>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={saveJournal}
+          >
             Save
           </button>
           <Link className="btn btn-quiet" to="/dashboard">
@@ -351,11 +383,17 @@ function AddContact({ onAdded }) {
     try {
       const created = await api("/me/contacts", {
         method: "POST",
-        body: { label: label.trim() || "your trusted contact", phone, priority: 0 },
+        body: {
+          label: label.trim() || "your trusted contact",
+          phone,
+          priority: 0,
+        },
       });
       // Show the normalized number rather than silently "fixing" what they typed.
       if (created.phone_e164 !== phone.trim()) {
-        setNote(`Saved as ${created.phone_e164} — that's the number we'll dial.`);
+        setNote(
+          `Saved as ${created.phone_e164} — that's the number we'll dial.`,
+        );
       }
       onAdded(created);
       setDone(true);
@@ -368,9 +406,9 @@ function AddContact({ onAdded }) {
     <section className="card">
       <h2>Who should we reach?</h2>
       <p>
-        If you press your button, SafeSignal <strong>calls and texts</strong> this
-        person — a phone call and a message saying you pressed your button and
-        could use support. Add someone you'd want to hear from.
+        If you press your button, SafeSignal <strong>calls and texts</strong>{" "}
+        this person — a phone call and a message saying you pressed your button
+        and could use support. Add someone you'd want to hear from.
       </p>
       <form onSubmit={onSubmit}>
         <label className="field">
@@ -393,13 +431,21 @@ function AddContact({ onAdded }) {
           />
           <small>Indonesian numbers starting 08 are fine.</small>
         </label>
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
         {note && <p className="hint">{note}</p>}
         <div className="stack">
           <button type="submit" className="btn btn-primary">
             Add contact
           </button>
-          <button type="button" className="btn btn-quiet" onClick={() => setDone(true)}>
+          <button
+            type="button"
+            className="btn btn-quiet"
+            onClick={() => setDone(true)}
+          >
             Skip for now
           </button>
         </div>

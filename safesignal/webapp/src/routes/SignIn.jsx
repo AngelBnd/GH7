@@ -36,8 +36,14 @@ export default function SignIn() {
   return (
     <main id="main-screen">
       <header className="app-header">
-        <img src="/icons/icon.svg" alt="" className="logo" width="44" height="44" />
-        <h1>SafeSignal</h1>
+        <img
+          src="/icons/icon.svg"
+          alt=""
+          className="logo"
+          width="44"
+          height="44"
+        />
+        <h1>Selfty</h1>
       </header>
 
       <section className="card">
@@ -63,7 +69,11 @@ export default function SignIn() {
               required
             />
           </label>
-          {error && <p className="error" role="alert">{error}</p>}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
           <button type="submit" className="btn btn-primary" disabled={busy}>
             {busy ? "Signing in…" : "Sign in"}
           </button>

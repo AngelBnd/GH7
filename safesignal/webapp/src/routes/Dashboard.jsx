@@ -38,7 +38,9 @@ export default function Dashboard() {
       });
       // Show the normalized number rather than silently "fixing" it.
       if (created.phone_e164 !== newPhone.trim()) {
-        setContactNote(`Saved as ${created.phone_e164} — that's the number we'll dial.`);
+        setContactNote(
+          `Saved as ${created.phone_e164} — that's the number we'll dial.`,
+        );
       }
       setNewLabel("");
       setNewPhone("");
@@ -70,7 +72,9 @@ export default function Dashboard() {
   if (error) {
     return (
       <main id="main-screen">
-        <p className="error" role="alert">{error}</p>
+        <p className="error" role="alert">
+          {error}
+        </p>
       </main>
     );
   }
@@ -82,13 +86,21 @@ export default function Dashboard() {
     );
   }
 
-  const journals = data.recent_sessions.filter((s) => s.journal && s.journal.trim());
+  const journals = data.recent_sessions.filter(
+    (s) => s.journal && s.journal.trim(),
+  );
 
   return (
     <main id="main-screen">
       <header className="app-header">
-        <img src="/icons/icon.svg" alt="" className="logo" width="44" height="44" />
-        <h1>SafeSignal</h1>
+        <img
+          src="/icons/icon.svg"
+          alt=""
+          className="logo"
+          width="44"
+          height="44"
+        />
+        <h1>Selfty</h1>
       </header>
 
       <p className="greeting">Hello, {data.user.display_name}.</p>
@@ -99,7 +111,10 @@ export default function Dashboard() {
         {data.today.checked_in ? (
           <>
             <p>You've checked in today. Thanks for taking the time.</p>
-            <Link className="btn btn-secondary" to={`/checkin/${data.today.session_id}`}>
+            <Link
+              className="btn btn-secondary"
+              to={`/checkin/${data.today.session_id}`}
+            >
               Open today's entry
             </Link>
           </>

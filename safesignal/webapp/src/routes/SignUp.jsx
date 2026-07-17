@@ -43,7 +43,7 @@ export default function SignUp() {
       setError(
         err.status === 409
           ? "That email is already registered. Try signing in."
-          : err.message || "Couldn't create your account. Please try again."
+          : err.message || "Couldn't create your account. Please try again.",
       );
       setBusy(false);
     }
@@ -52,8 +52,14 @@ export default function SignUp() {
   return (
     <main id="main-screen">
       <header className="app-header">
-        <img src="/icons/icon.svg" alt="" className="logo" width="44" height="44" />
-        <h1>SafeSignal</h1>
+        <img
+          src="/icons/icon.svg"
+          alt=""
+          className="logo"
+          width="44"
+          height="44"
+        />
+        <h1>Selfty</h1>
       </header>
 
       <section className="card">
@@ -101,7 +107,11 @@ export default function SignUp() {
             </select>
             <small>Your daily check-in resets at midnight in this zone.</small>
           </label>
-          {error && <p className="error" role="alert">{error}</p>}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
           <button type="submit" className="btn btn-primary" disabled={busy}>
             {busy ? "Creating…" : "Create account"}
           </button>

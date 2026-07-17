@@ -39,8 +39,14 @@ export default function Help() {
   return (
     <main id="main-screen">
       <header className="app-header">
-        <img src="/icons/icon.svg" alt="" className="logo" width="44" height="44" />
-        <h1>SafeSignal</h1>
+        <img
+          src="/icons/icon.svg"
+          alt=""
+          className="logo"
+          width="44"
+          height="44"
+        />
+        <h1>Selfty</h1>
         <Link to="/" className="header-link">
           Support screen
         </Link>

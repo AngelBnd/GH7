@@ -34,8 +34,14 @@ export default function Home() {
     <>
       <main id="main-screen">
         <header className="app-header">
-          <img src="/icons/icon.svg" alt="" className="logo" width="44" height="44" />
-          <h1>SafeSignal</h1>
+          <img
+            src="/icons/icon.svg"
+            alt=""
+            className="logo"
+            width="44"
+            height="44"
+          />
+          <h1>Selfty</h1>
           <Link to="/dashboard" className="header-link">
             Dashboard
           </Link>
@@ -53,7 +59,8 @@ export default function Home() {
           )}
           {ble.lowBattery && (
             <p className="notice">
-              The button's battery is getting low. Charge it when you have a chance.
+              The button's battery is getting low. Charge it when you have a
+              chance.
             </p>
           )}
           <button
@@ -86,13 +93,14 @@ export default function Home() {
 
         <footer className="fine-print">
           <p>
-            SafeSignal pairing uses Web Bluetooth, which works in{" "}
+            Selfty pairing uses Web Bluetooth, which works in{" "}
             <strong>Chrome or Edge on desktop and Android</strong>. It is not
             available in Safari or on iPhone/iPad — there is no workaround for
             that; on those devices, use the on-screen button above.
           </p>
           <p>
-            Keep this tab open and in the foreground so the button stays connected.
+            Keep this tab open and in the foreground so the button stays
+            connected.
           </p>
           {!ble.supported && (
             <p className="notice">
