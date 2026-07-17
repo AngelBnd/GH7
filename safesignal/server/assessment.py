@@ -123,7 +123,7 @@ def applicable_questions(q2_answer: bool) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# Result copy
+# Result copy and routing
 #
 # WORDING IS A REVIEWED DECISION — same rule as VOICE_MESSAGE / SMS_MESSAGE and
 # the grounding copy. Do not edit without sign-off.
@@ -134,18 +134,40 @@ def applicable_questions(q2_answer: bool) -> list[str]:
 #   * Never render "high risk" at the user.
 #   * EVERY stage, including "none", shows the crisis resources. Only the
 #     prominence changes.
-#   * No auto-triggering of calls. The reach-out button is offered, pre-armed,
-#     and the user taps it themselves.
+#   * No auto-triggering of calls. Escalation is offered; the user acts on it.
+#
+# `next_step` drives the post-assessment branch:
+#   "collect_contact"    -> none/low/moderate: offer to set up a trusted contact
+#   "professional_help"  -> high: say plainly that SafeSignal isn't built to
+#                           hold this, point at professional care and a hospital
+#
+# SAFETY NOTE on the "high" branch. Being honest about the app's limits is the
+# right instinct — a screener should not pretend to manage acute suicidality.
+# But "we can't help you" must never be a dead end: the high branch still shows
+# the crisis line, still links to grounding, and still leaves the button
+# reachable. Escalate AND keep supporting; never escalate AND withdraw.
+#
+# Two consequences of this branch worth revisiting (flagged, not resolved):
+#   1. Branching visibly tells the user which stage they landed in, which is
+#      exactly the incentive to under-report that hiding the stage was meant to
+#      avoid. Answering honestly now costs you the app.
+#   2. High-risk users skip contact setup, so the person at greatest risk ends
+#      up with a button that has nobody to call. They can still add contacts
+#      from the dashboard, but nothing prompts them to.
 # ---------------------------------------------------------------------------
 
 RESULT_COPY = {
     "high": {
-        "headline": "Thank you for answering honestly.",
+        "headline": "Thank you for telling us.",
         "body": (
-            "That took something. You don't have to sit with this on your own — "
-            "support is here whenever you want it, and it's okay to reach for it now."
+            "What you've described is more than SafeSignal is built to hold. "
+            "This app can offer grounding and reach a friend, but it isn't a "
+            "substitute for someone trained to help — and that's what you "
+            "deserve right now. Please talk to a professional today. If you "
+            "don't feel safe, going to a hospital is a reasonable thing to do."
         ),
-        "offer_reach_button": True,
+        "next_step": "professional_help",
+        "offer_reach_button": False,
     },
     "moderate": {
         "headline": "Thank you for answering honestly.",
@@ -153,6 +175,7 @@ RESULT_COPY = {
             "That took something. Talking to someone can help, and it's okay to "
             "reach out before things feel worse."
         ),
+        "next_step": "collect_contact",
         "offer_reach_button": True,
     },
     "low": {
@@ -161,6 +184,7 @@ RESULT_COPY = {
             "Answering these questions isn't easy. If you'd like to talk to "
             "someone, support is here."
         ),
+        "next_step": "collect_contact",
         "offer_reach_button": True,
     },
     "none": {
@@ -169,6 +193,7 @@ RESULT_COPY = {
             "Glad you took a moment for yourself. Support is here any time you "
             "want it — today or any other day."
         ),
+        "next_step": "collect_contact",
         "offer_reach_button": False,
     },
 }

@@ -763,6 +763,20 @@ def assessment_questions():
     return {"questions": QUESTIONS, "q6_follow_up": Q6_FOLLOW_UP}
 
 
+@app.get("/assessment/result-copy/{stage}")
+def assessment_result_copy(stage: str):
+    """Result copy for a stage, so the standalone /help page can reuse the
+    exact wording rather than keeping a second copy of it.
+
+    Public and read-only: it returns no user data, and someone who wants the
+    professional-help page shouldn't need an account to see it.
+    """
+    copy = RESULT_COPY.get(stage)
+    if copy is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {**copy, "resources": crisis_resources()}
+
+
 def _owned_session(db: Session, user: User, session_id: int) -> CheckInSession:
     row = db.get(CheckInSession, session_id)
     # 404, never 403 — a 403 confirms the session exists and leaks that
@@ -806,6 +820,7 @@ def submit_assessment(
         "stage": stage,                       # routing only — never shown as text
         "headline": copy["headline"],
         "body": copy["body"],
+        "next_step": copy["next_step"],       # "collect_contact" | "professional_help"
         "offer_reach_button": copy["offer_reach_button"],
         "resources": crisis_resources(),      # every stage, including "none"
     }

@@ -460,3 +460,16 @@ a.btn { text-align: center; text-decoration: none; }
   color: var(--ink);
   white-space: pre-wrap;   /* the user's line breaks are theirs to keep */
 }
+
+/* ==== Professional-help branch (high stage) ==== */
+.card-emphasis {
+  border-left: 4px solid var(--accent);
+}
+.card-emphasis .lead {
+  font-size: 1.02rem;
+  color: var(--ink);
+  margin-bottom: 1.25rem;
+}
+.help-actions { margin-bottom: 1.25rem; }
+.help-actions .btn { margin-bottom: 0.5rem; }
+.help-resources { margin-bottom: 1rem; }

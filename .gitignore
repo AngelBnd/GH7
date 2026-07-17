@@ -11,3 +11,8 @@ __pycache__/
 .venv/
 *.pyc
 .pytest_cache/
+
+# Node / Vite
+node_modules/
+safesignal/webapp/dist/
+safesignal/webapp/dev-dist/

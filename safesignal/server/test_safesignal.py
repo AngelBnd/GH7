@@ -416,6 +416,63 @@ def test_result_copy_never_renders_a_stage_label(client):
         assert banned not in user_visible
 
 
+def test_high_branches_to_professional_help(client):
+    signup(client)
+    sid = start_session(client)
+    r = client.post(
+        f"/sessions/{sid}/assessment",
+        json={"q1": True, "q2": True, "q3": True, "q4": True, "q5": False, "q6": False},
+    ).json()
+    assert r["stage"] == "high"
+    assert r["next_step"] == "professional_help"
+    # Honest about limits, but never a dead end: the crisis line is still there.
+    assert r["resources"]
+
+
+@pytest.mark.parametrize(
+    "answers,stage",
+    [
+        ({"q1": False, "q2": False, "q6": False}, "none"),
+        ({"q1": True, "q2": False, "q6": False}, "low"),
+        (
+            {"q1": True, "q2": True, "q3": True, "q4": False, "q5": False, "q6": False},
+            "moderate",
+        ),
+    ],
+)
+def test_non_high_branches_to_contact_collection(client, answers, stage):
+    signup(client, email=f"{stage}@example.com")
+    sid = start_session(client)
+    r = client.post(f"/sessions/{sid}/assessment", json=answers).json()
+    assert r["stage"] == stage
+    assert r["next_step"] == "collect_contact"
+
+
+def test_high_copy_admits_the_limit_without_naming_a_stage(client):
+    signup(client)
+    sid = start_session(client)
+    r = client.post(
+        f"/sessions/{sid}/assessment",
+        json={"q1": True, "q2": True, "q3": True, "q4": True, "q5": True, "q6": False},
+    ).json()
+    visible = (r["headline"] + " " + r["body"]).lower()
+    # Says plainly that the app isn't the right tool...
+    assert "isn't a substitute" in visible or "more than safesignal" in visible
+    # ...without ever labelling the person.
+    for banned in ("high risk", "score", "level", "stage"):
+        assert banned not in visible
+
+
+def test_result_copy_endpoint_is_public(client):
+    """The /help page must work signed out and offline-fallback to its own copy."""
+    r = client.get("/assessment/result-copy/high")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["next_step"] == "professional_help"
+    assert body["resources"][0]["tel"] == "119"
+    assert client.get("/assessment/result-copy/nonsense").status_code == 404
+
+
 def test_assessment_is_once_per_session(client):
     signup(client)
     sid = start_session(client)
