@@ -128,7 +128,7 @@ the plugin is a dependency rather than a hand-written `service-worker.js`.
 > **Conversion tradeoff:** the overlay markup used to be static HTML that
 > painted before any JS ran. It now renders from a ~62 KB gzipped React bundle,
 > which the service worker precaches. On a cold offline load that's a small
-> extra delay before *anything* paints. Once loaded, triggering is still
+> extra delay before _anything_ paints. Once loaded, triggering is still
 > synchronous and network-free. Worth re-measuring on a low-end phone.
 
 > **Browser support (hard constraint):** Web Bluetooth only exists in
@@ -158,7 +158,7 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 - Tables are created on startup. **There are no migrations yet** — `db.py` uses
   `create_all`. Add Alembic before the first schema change reaches real users.
 
-> **`.env` gotcha:** never put a comment on the same line as an *empty* value.
+> **`.env` gotcha:** never put a comment on the same line as an _empty_ value.
 > python-dotenv only strips inline comments when a value precedes them, so
 > `CRISIS_LINE_NUMBER=   # E.164` parses as the literal string `"# E.164"`. The
 > server now validates and drops junk numbers rather than dialing them, but
@@ -177,7 +177,7 @@ order**. Current behavior:
 
 1. The user's own trusted contacts, in their configured priority order.
 2. **Only if they have none**, fall back to `CRISIS_LINE_NUMBER` — a real,
-   dialable E.164 line, if you've configured one. This is *fallback*
+   dialable E.164 line, if you've configured one. This is _fallback_
    semantics: users with trusted contacts do **not** also get the crisis line.
 3. Direct emergency-services dialing is intentionally absent — VoIP 911/112
    rules carry real legal weight.
@@ -229,12 +229,12 @@ the 3-month recency follow-up), and the risk staging.
 
 Staging is standard triage, in one function:
 
-| Answers | Stage |
-|---|---|
-| Q4, Q5, or Q6 **within past 3 months** | high |
-| Q3, or Q6 **lifetime only** | moderate |
-| Q1 or Q2 | low |
-| none endorsed | none |
+| Answers                                | Stage    |
+| -------------------------------------- | -------- |
+| Q4, Q5, or Q6 **within past 3 months** | high     |
+| Q3, or Q6 **lifetime only**            | moderate |
+| Q1 or Q2                               | low      |
+| none endorsed                          | none     |
 
 **This deviates from the original spec** (`Q4/5/6 = high`), which collapsed Q6's
 recency split. A lifetime attempt is not clinically equivalent to a recent one,
@@ -265,7 +265,7 @@ Two properties that must not be optimized away:
   actively dangerous, and a hardcoded list is the same bug with a slower fuse.
 - **The escalation does not withdraw support.** The crisis line stays, grounding
   stays reachable, the button stays, the journal stays. Saying "this app can't
-  help you" *and* removing every other option is the one version of this screen
+  help you" _and_ removing every other option is the one version of this screen
   that could do harm.
 
 Two consequences worth revisiting (**flagged, not resolved**):
@@ -286,6 +286,46 @@ One optional free-text entry per check-in session, editable afterwards,
 autosaved to `localStorage` while typing. It is **never analyzed, scored,
 sentiment-classified, or LLM-processed** — stored and shown back to the user,
 nothing else.
+
+### Grounding: the 3-3-3 sequence
+
+Pressing the button (or "I'd like support now") opens the overlay, which runs a
+**3-3-3 sequence**: name three things you can **see**, then **hear**, then
+**feel**. Each step has three boxes, answerable by **typing or speech**
+(`GroundingSequence.jsx`, `useSpeechInput.js`).
+
+Rules the component exists to enforce:
+
+- **Answers are never judged.** Nothing validates *what* the user wrote — we
+  count filled boxes and nothing more. Grounding works by directing attention,
+  not by being graded; there is no wrong thing to notice. Semantic validation
+  would mean telling someone mid-crisis that what they saw doesn't count.
+- **"Let's try again" only ever means the microphone caught nothing.** It is
+  never about the content of an answer.
+- **The user is never trapped.** Every step skips, at any point, with nothing
+  filled in. An incomplete step gets a nudge, not a block. A grounding exercise
+  that won't let you leave is the opposite of grounding.
+- **Typing is always equal to speech**, never a second-class fallback.
+- Answers live in component state. They are **never sent to the server and
+  never stored**.
+- The crisis line, live contact status, and cancel button stay visible
+  throughout — the exercise never hides them.
+
+> **Speech privacy — flagged, not resolved.** In Chrome and Edge,
+> `webkitSpeechRecognition` is **not on-device**: microphone audio is sent to
+> the browser vendor's servers for transcription. A user's spoken words during a
+> crisis therefore leave their phone and reach a third party we don't control.
+> The mic is strictly optional and typing always works, but **users are not
+> currently told this before they tap the mic** — decide whether that warning
+> belongs in the UI.
+>
+> It also **needs network**, so it will not work in the offline case the overlay
+> is explicitly built for, and it doesn't exist in Firefox at all. Typing is
+> what always works; the mic hides itself when unsupported.
+>
+> Recognition language defaults to `navigator.language`. If Indonesian users on
+> English-locale phones should dictate in Indonesian, that needs an explicit
+> `lang` choice.
 
 ### Wording — deliberate decision
 
@@ -388,7 +428,7 @@ Covered by `python -m pytest test_safesignal.py` (57 passing):
 - [x] `/cancel` after completion returns 200 and doesn't throw
 - [x] A malformed `CRISIS_LINE_NUMBER` is dropped, never dialed
 - [x] 119 is never handed to Twilio as a dialable contact
-- [x] `DELETE /me` purges rows *and* audit-log lines
+- [x] `DELETE /me` purges rows _and_ audit-log lines
 
 Verified in real Chrome against the real backend (26 checks, headless
 puppeteer):
@@ -403,6 +443,18 @@ puppeteer):
 - [x] Second check-in the same day offers no second assessment
 - [x] `/help` renders signed out
 - [x] No uncaught page errors across the flow
+
+Grounding sequence, verified in real Chrome (30 checks; the Web Speech API is
+stubbed — real recognition needs a mic and a network round-trip):
+
+- [x] Runs see → hear → feel, three slots each
+- [x] Typing all three advances; "Perfect!" beat between steps
+- [x] Speech splits one utterance ("a fan, traffic and my breathing") across slots
+- [x] Incomplete step nudges and offers a skip — never says the answer is wrong
+- [x] Every step skippable with nothing filled; whole sequence skippable
+- [x] Mic catching nothing says "didn't catch that" and points at typing
+- [x] Mic hidden when the Speech API is absent; typing still works
+- [x] Hotline, live status, and cancel stay visible throughout
 
 Still needs hardware or a phone — **not yet verified**:
 

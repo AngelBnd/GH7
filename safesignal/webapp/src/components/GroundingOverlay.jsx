@@ -8,6 +8,7 @@
  * so it can't be broken by JS failing to run.
  */
 
+import GroundingSequence from "./GroundingSequence";
 import ResourceLinks from "./ResourceLinks";
 
 export default function GroundingOverlay({
@@ -38,17 +39,9 @@ export default function GroundingOverlay({
           </p>
         </div>
 
-        <section className="grounding-steps">
-          <h2>Notice what's around you</h2>
-          <ul>
-            <li><strong>5</strong> things you can see</li>
-            <li><strong>4</strong> things you can touch</li>
-            <li><strong>3</strong> things you can hear</li>
-            <li><strong>2</strong> things you can smell</li>
-            <li><strong>1</strong> thing you can taste</li>
-          </ul>
-          <p>Take your time. There's no wrong way to do this.</p>
-        </section>
+        {/* 3-3-3: see, hear, feel. Spoken or typed — both work, and neither is
+            required to move on. */}
+        <GroundingSequence />
 
         {/* Always present during an alert, whatever the server manages to do. */}
         <section className="overlay-resources">
