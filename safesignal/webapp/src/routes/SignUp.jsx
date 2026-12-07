@@ -1,14 +1,32 @@
 /* Account creation.
  *
- * NOTE — trusted contacts are no longer collected here. They're asked for
- * after the assessment, in the low/moderate branch (see CheckIn.jsx), per the
- * requested flow: sign in -> assessment -> contact ask or professional help.
- * The signup endpoint still accepts a `contacts` array; we just send none.
+ * Trusted contacts are collected right after the initial C-SSRS check-in
+ * (none/low/moderate branch) or anytime from the Contacts tab, matching the
+ * existing skippable flow so nothing gates entry to a crisis app.
  */
 
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import MobileShell from "../components/MobileShell";
+import { EyeIcon } from "../components/Icons";
 import { api, saveDeviceToken } from "../api";
+
+const SUPPORTED_ZONES = [
+  { value: "Asia/Jakarta", label: "Jakarta (WIB)" },
+  { value: "Asia/Makassar", label: "Makassar (WITA)" },
+  { value: "Asia/Jayapura", label: "Jayapura (WIT)" },
+  { value: "UTC", label: "UTC" },
+];
+
+function defaultTimezone() {
+  try {
+    const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (SUPPORTED_ZONES.some((z) => z.value === detected)) return detected;
+  } catch {
+    /* ignore */
+  }
+  return "Asia/Jakarta";
+}
 
 export default function SignUp() {
   const navigate = useNavigate();
@@ -16,8 +34,11 @@ export default function SignUp() {
     display_name: "",
     email: "",
     password: "",
-    timezone: "Asia/Jakarta",
+    confirm_password: "",
+    timezone: defaultTimezone(),
   });
+  const [showPw, setShowPw] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -26,100 +47,169 @@ export default function SignUp() {
   async function onSubmit(e) {
     e.preventDefault();
     setError(null);
+    if (!form.display_name.trim()) {
+      return setError("Please enter your name.");
+    }
     if (form.password.length < 8) {
       return setError("Password needs to be at least 8 characters.");
     }
+    if (form.password !== form.confirm_password) {
+      return setError("Passwords do not match.");
+    }
+
     setBusy(true);
     try {
       const res = await api("/auth/signup", {
         method: "POST",
-        body: { ...form, contacts: [] },
+        body: {
+          display_name: form.display_name.trim(),
+          email: form.email.trim(),
+          password: form.password,
+          timezone: form.timezone,
+          contacts: [],
+        },
       });
       // Store the device token so the panic button works even when signed out.
       saveDeviceToken(res.device_token);
-      // New account: today's check-in is always open, so go straight there.
+      // New account: today's check-in is open, so go straight there.
       navigate("/checkin", { replace: true });
     } catch (err) {
       setError(
         err.status === 409
           ? "That email is already registered. Try signing in."
-          : err.message || "Couldn't create your account. Please try again.",
+          : err.message || "Couldn't create your account. Please try again."
       );
       setBusy(false);
     }
   }
 
   return (
-    <main id="main-screen">
-      <header className="app-header">
-        <img
-          src="/icons/icon.svg"
-          alt=""
-          className="logo"
-          width="44"
-          height="44"
-        />
-        <h1>Selfty</h1>
-      </header>
+    <MobileShell tone="gradient">
+      <div className="auth-screen">
+        <h1 className="page-title page-title-sm">Sign Up</h1>
 
-      <section className="card">
-        <h2>Create your account</h2>
         <form onSubmit={onSubmit} noValidate>
-          <label className="field">
-            <span>Your name</span>
-            <input
-              type="text"
-              autoComplete="name"
-              value={form.display_name}
-              onChange={set("display_name")}
-              required
-            />
+          <label className="selfty-field">
+            <span className="selfty-field-label">Name</span>
+            <div className="selfty-input-wrap">
+              <input
+                className="selfty-input"
+                type="text"
+                autoComplete="name"
+                placeholder="Enter your name"
+                value={form.display_name}
+                onChange={set("display_name")}
+                required
+              />
+            </div>
           </label>
-          <label className="field">
-            <span>Email</span>
-            <input
-              type="email"
-              autoComplete="email"
-              value={form.email}
-              onChange={set("email")}
-              required
-            />
+
+          <label className="selfty-field">
+            <span className="selfty-field-label">E-mail</span>
+            <div className="selfty-input-wrap">
+              <input
+                className="selfty-input"
+                type="email"
+                autoComplete="email"
+                placeholder="Enter your e-mail"
+                value={form.email}
+                onChange={set("email")}
+                required
+              />
+            </div>
           </label>
-          <label className="field">
-            <span>Password</span>
-            <input
-              type="password"
-              autoComplete="new-password"
-              minLength={8}
-              value={form.password}
-              onChange={set("password")}
-              required
-            />
-            <small>At least 8 characters.</small>
+
+          <label className="selfty-field">
+            <span className="selfty-field-label">Password</span>
+            <div className="selfty-input-wrap">
+              <input
+                className="selfty-input"
+                type={showPw ? "text" : "password"}
+                autoComplete="new-password"
+                placeholder="Enter your password"
+                minLength={8}
+                value={form.password}
+                onChange={set("password")}
+                required
+              />
+              <button
+                type="button"
+                className="selfty-eye-btn"
+                onClick={() => setShowPw((v) => !v)}
+                aria-label={showPw ? "Hide password" : "Show password"}
+              >
+                <EyeIcon off={!showPw} size={20} />
+              </button>
+            </div>
+            <span className="selfty-field-help">At least 8 characters.</span>
           </label>
-          <label className="field">
-            <span>Time zone</span>
-            <select value={form.timezone} onChange={set("timezone")}>
-              <option value="Asia/Jakarta">Jakarta (WIB)</option>
-              <option value="Asia/Makassar">Makassar (WITA)</option>
-              <option value="Asia/Jayapura">Jayapura (WIT)</option>
-              <option value="UTC">UTC</option>
-            </select>
-            <small>Your daily check-in resets at midnight in this zone.</small>
+
+          <label className="selfty-field">
+            <span className="selfty-field-label">Confirm Password</span>
+            <div className="selfty-input-wrap">
+              <input
+                className="selfty-input"
+                type={showConfirm ? "text" : "password"}
+                autoComplete="new-password"
+                placeholder="Re-type your password"
+                minLength={8}
+                value={form.confirm_password}
+                onChange={set("confirm_password")}
+                required
+              />
+              <button
+                type="button"
+                className="selfty-eye-btn"
+                onClick={() => setShowConfirm((v) => !v)}
+                aria-label={showConfirm ? "Hide confirm password" : "Show confirm password"}
+              >
+                <EyeIcon off={!showConfirm} size={20} />
+              </button>
+            </div>
           </label>
+
+          <label className="selfty-field">
+            <span className="selfty-field-label">Time Zone</span>
+            <div className="selfty-input-wrap">
+              <select
+                className="selfty-select"
+                value={form.timezone}
+                onChange={set("timezone")}
+              >
+                {SUPPORTED_ZONES.map((z) => (
+                  <option key={z.value} value={z.value}>
+                    {z.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <span className="selfty-field-help">
+              Your daily check-in resets at midnight in this zone.
+            </span>
+          </label>
+
           {error && (
-            <p className="error" role="alert">
+            <p className="error-banner" role="alert">
               {error}
             </p>
           )}
+
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? "Creating…" : "Create account"}
+            {busy ? "Creating…" : "Sign Up"}
           </button>
         </form>
-        <p className="alt-action">
-          Already have an account? <Link to="/signin">Sign in</Link>
+
+        <p className="auth-alt">
+          Already have an account? <Link to="/signin">Login</Link>
         </p>
-      </section>
-    </main>
+
+        <section className="auth-support-card">
+          <p>Need support right now? You don't need an account.</p>
+          <Link className="btn btn-white btn-sm" to="/">
+            Open the support screen
+          </Link>
+        </section>
+      </div>
+    </MobileShell>
   );
 }

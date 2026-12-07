@@ -398,7 +398,24 @@ async def notify_contacts(trigger: "TriggerPayload", user_id: Optional[int]) -> 
 class ContactIn(BaseModel):
     label: str = Field(min_length=1, max_length=80)
     phone: str
+    relation: Optional[str] = Field(default=None, max_length=60)
     priority: int = 0
+
+
+class ContactUpdate(BaseModel):
+    label: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    phone: Optional[str] = None
+    relation: Optional[str] = Field(default=None, max_length=60)
+    priority: Optional[int] = None
+
+
+class ContactReorderPayload(BaseModel):
+    contact_ids: list[int]
+
+
+class ProfileUpdatePayload(BaseModel):
+    display_name: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    timezone: Optional[str] = Field(default=None, min_length=1, max_length=64)
 
 
 class SignupPayload(BaseModel):
@@ -473,7 +490,11 @@ def _startup() -> None:
 
 
 def user_local_date(user: User) -> date:
-    return datetime.now(UTC).date()
+    try:
+        tz = ZoneInfo(user.timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        tz = UTC
+    return datetime.now(tz).date()
 
 def _set_session_cookie(response: Response, token: str) -> None:
     response.set_cookie(
@@ -502,17 +523,18 @@ def signup(
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status_code=409, detail="That email is already registered.")
 
-    # try:
-    #     ZoneInfo(payload.timezone)
-    # except (ZoneInfoNotFoundError, ValueError):
-    #     raise HTTPException(status_code=422, detail="Unknown timezone.")
+    try:
+        ZoneInfo(payload.timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise HTTPException(status_code=422, detail="Unknown timezone.")
 
     # Normalize every contact before creating anything, so a bad number doesn't
     # leave a half-made account behind.
     normalized = []
     for c in payload.contacts:
         try:
-            normalized.append((c.label, normalize_e164(c.phone), c.priority))
+            rel = c.relation.strip() if c.relation else None
+            normalized.append((c.label, normalize_e164(c.phone), rel or None, c.priority))
         except InvalidPhoneNumber as e:
             raise HTTPException(status_code=422, detail=str(e))
 
@@ -520,15 +542,19 @@ def signup(
         email=email,
         password_hash=auth_mod.hash_password(payload.password),
         display_name=payload.display_name,
-        # timezone=payload.timezone,
+        timezone=payload.timezone,
     )
     db.add(user)
     db.flush()
 
-    for label, e164, priority in normalized:
+    for label, e164, rel, priority in normalized:
         db.add(
             TrustedContact(
-                user_id=user.id, label=label, phone_e164=e164, priority=priority
+                user_id=user.id,
+                label=label,
+                relation=rel,
+                phone_e164=e164,
+                priority=priority,
             )
         )
     db.commit()
@@ -600,6 +626,32 @@ def me(user: User = Depends(auth_mod.current_user)):
     }
 
 
+@app.patch("/me")
+def update_me(
+    payload: ProfileUpdatePayload,
+    db: Session = Depends(auth_mod.get_db),
+    user: User = Depends(auth_mod.current_user),
+):
+    if payload.display_name is not None:
+        cleaned = payload.display_name.strip()
+        if not cleaned:
+            raise HTTPException(status_code=422, detail="Display name cannot be empty.")
+        user.display_name = cleaned
+    if payload.timezone is not None:
+        try:
+            ZoneInfo(payload.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise HTTPException(status_code=422, detail="Unknown timezone.")
+        user.timezone = payload.timezone
+    db.commit()
+    return {
+        "id": user.id,
+        "email": user.email,
+        "display_name": user.display_name,
+        "timezone": user.timezone,
+    }
+
+
 @app.delete("/me")
 def delete_me(
     response: Response,
@@ -645,7 +697,13 @@ def _contacts_of(db: Session, user: User) -> list[dict]:
         .order_by(TrustedContact.priority, TrustedContact.id)
     ).all()
     return [
-        {"id": r.id, "label": r.label, "phone_e164": r.phone_e164, "priority": r.priority}
+        {
+            "id": r.id,
+            "label": r.label,
+            "relation": r.relation or "",
+            "phone_e164": r.phone_e164,
+            "priority": r.priority,
+        }
         for r in rows
     ]
 
@@ -667,13 +725,94 @@ def add_contact(
         e164 = normalize_e164(payload.phone)
     except InvalidPhoneNumber as e:
         raise HTTPException(status_code=422, detail=str(e))
+    rel = payload.relation.strip() if payload.relation else None
     row = TrustedContact(
-        user_id=user.id, label=payload.label, phone_e164=e164, priority=payload.priority
+        user_id=user.id,
+        label=payload.label.strip(),
+        relation=rel or None,
+        phone_e164=e164,
+        priority=payload.priority,
     )
     db.add(row)
     db.commit()
     # Echo the normalized number back so the user can see what we'll actually dial.
-    return {"id": row.id, "label": row.label, "phone_e164": e164, "priority": row.priority}
+    return {
+        "id": row.id,
+        "label": row.label,
+        "relation": row.relation or "",
+        "phone_e164": e164,
+        "priority": row.priority,
+    }
+
+
+@app.put("/me/contacts/reorder")
+def reorder_contacts(
+    payload: ContactReorderPayload,
+    db: Session = Depends(auth_mod.get_db),
+    user: User = Depends(auth_mod.current_user),
+):
+    rows = db.scalars(
+        select(TrustedContact).where(TrustedContact.user_id == user.id)
+    ).all()
+    by_id = {r.id: r for r in rows}
+
+    # Verify every requested ID belongs to this user; return 404 (not 403) so
+    # existence of another user's contact row is never confirmed.
+    seen = set()
+    ordered_ids: list[int] = []
+    for cid in payload.contact_ids:
+        if cid not in by_id:
+            raise HTTPException(status_code=404, detail="Not found")
+        if cid not in seen:
+            seen.add(cid)
+            ordered_ids.append(cid)
+
+    # Preserve any remaining contacts belonging to this user at the end.
+    remaining = sorted(
+        (r for r in rows if r.id not in seen),
+        key=lambda r: (r.priority, r.id),
+    )
+    for idx, cid in enumerate(ordered_ids + [r.id for r in remaining]):
+        by_id[cid].priority = idx
+
+    db.commit()
+    return {"contacts": _contacts_of(db, user)}
+
+
+@app.patch("/me/contacts/{contact_id}")
+def update_contact(
+    contact_id: int,
+    payload: ContactUpdate,
+    db: Session = Depends(auth_mod.get_db),
+    user: User = Depends(auth_mod.current_user),
+):
+    row = db.get(TrustedContact, contact_id)
+    if row is None or row.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Not found")
+
+    if payload.label is not None:
+        cleaned = payload.label.strip()
+        if not cleaned:
+            raise HTTPException(status_code=422, detail="Contact name cannot be empty.")
+        row.label = cleaned
+    if payload.relation is not None:
+        row.relation = payload.relation.strip() or None
+    if payload.phone is not None:
+        try:
+            row.phone_e164 = normalize_e164(payload.phone)
+        except InvalidPhoneNumber as e:
+            raise HTTPException(status_code=422, detail=str(e))
+    if payload.priority is not None:
+        row.priority = payload.priority
+
+    db.commit()
+    return {
+        "id": row.id,
+        "label": row.label,
+        "relation": row.relation or "",
+        "phone_e164": row.phone_e164,
+        "priority": row.priority,
+    }
 
 
 @app.delete("/me/contacts/{contact_id}")
@@ -898,7 +1037,11 @@ def dashboard(
 
     # No streaks, no "you missed 3 days". A missed day is not a failure state.
     return {
-        "user": {"display_name": user.display_name, "timezone": user.timezone},
+        "user": {
+            "display_name": user.display_name,
+            "email": user.email,
+            "timezone": user.timezone,
+        },
         "today": {
             "local_date": str(today),
             "checked_in": today_session is not None,

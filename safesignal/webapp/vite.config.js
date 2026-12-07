@@ -10,18 +10,17 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["icons/icon.svg"],
       manifest: {
-        name: "SafeSignal",
-        short_name: "SafeSignal",
+        name: "Selfty",
+        short_name: "Selfty",
         description:
-          "One button. Instant grounding support and a fast path to human help.",
+          "Where self-care meets safety. Instant offline grounding support and a fast path to human help.",
         start_url: "/",
         scope: "/",
         display: "standalone",
         orientation: "portrait",
-        background_color: "#f4f6f8",
-        theme_color: "#1f2933",
+        background_color: "#d5e8f9",
+        theme_color: "#288fff",
         icons: [
           { src: "icons/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
         ],
@@ -29,7 +28,7 @@ export default defineConfig({
       workbox: {
         // SPA fallback: any offline navigation serves the app shell.
         navigateFallback: "index.html",
-        globPatterns: ["**/*.{js,css,html,svg,ico}"],
+        globPatterns: ["**/*.{js,css,html,svg,png,ico}"],
         // API traffic is never cached — a stale /trigger or /dashboard is worse
         // than none. Only same-origin assets are precached.
         navigateFallbackDenylist: [/^\/api/],

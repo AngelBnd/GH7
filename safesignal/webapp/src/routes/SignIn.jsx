@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import MobileShell from "../components/MobileShell";
+import { EyeIcon } from "../components/Icons";
 import { api, postAuthDestination, saveDeviceToken } from "../api";
 
 export default function SignIn() {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -19,14 +22,15 @@ export default function SignIn() {
         body: { email: email.trim(), password },
       });
       saveDeviceToken(res.device_token);
-      // Straight into today's check-in if it's still open.
-      navigate(await postAuthDestination(), { replace: true });
+      // Straight into today's check-in if it's still open, otherwise Home.
+      const dest = await postAuthDestination();
+      navigate(dest === "/dashboard" ? "/" : dest, { replace: true });
     } catch (err) {
       if (err.status === 429) {
         setError("Too many attempts. Please wait a moment.");
       } else {
         // The server returns one generic message for unknown-email and
-        // wrong-password alike; don't dress it up into something specific.
+        // wrong-password alike; never reveal whether an account exists.
         setError(err.message || "Email or password is incorrect.");
       }
       setBusy(false);
@@ -34,62 +38,71 @@ export default function SignIn() {
   }
 
   return (
-    <main id="main-screen">
-      <header className="app-header">
-        <img
-          src="/icons/icon.svg"
-          alt=""
-          className="logo"
-          width="44"
-          height="44"
-        />
-        <h1>Selfty</h1>
-      </header>
+    <MobileShell tone="gradient">
+      <div className="auth-screen">
+        <h1 className="page-title page-title-sm">Login</h1>
 
-      <section className="card">
-        <h2>Sign in</h2>
         <form onSubmit={onSubmit} noValidate>
-          <label className="field">
-            <span>Email</span>
-            <input
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
+          <label className="selfty-field">
+            <span className="selfty-field-label">E-mail</span>
+            <div className="selfty-input-wrap">
+              <input
+                className="selfty-input"
+                type="email"
+                autoComplete="email"
+                placeholder="Enter your e-mail"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </div>
           </label>
-          <label className="field">
-            <span>Password</span>
-            <input
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
+
+          <label className="selfty-field">
+            <span className="selfty-field-label">Password</span>
+            <div className="selfty-input-wrap">
+              <input
+                className="selfty-input"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                placeholder="Enter your password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+              <button
+                type="button"
+                className="selfty-eye-btn"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+              >
+                <EyeIcon off={!showPassword} size={20} />
+              </button>
+            </div>
           </label>
+
           {error && (
-            <p className="error" role="alert">
+            <p className="error-banner" role="alert">
               {error}
             </p>
           )}
+
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? "Signing in…" : "Sign in"}
+            {busy ? "Signing in…" : "Login"}
           </button>
         </form>
-        <p className="alt-action">
-          New here? <Link to="/signup">Create an account</Link>
-        </p>
-      </section>
 
-      <section className="card">
-        <h2>Need support right now?</h2>
-        <p>You don't need to sign in for this.</p>
-        <Link className="btn btn-secondary" to="/">
-          Open the support screen
-        </Link>
-      </section>
-    </main>
+        <p className="auth-alt">
+          Need an account? <Link to="/signup">Sign Up</Link>
+        </p>
+
+        <section className="auth-support-card">
+          <p>Need support right now? You never need to sign in for help.</p>
+          <Link className="btn btn-white btn-sm" to="/">
+            Open the support screen
+          </Link>
+        </section>
+      </div>
+    </MobileShell>
   );
 }

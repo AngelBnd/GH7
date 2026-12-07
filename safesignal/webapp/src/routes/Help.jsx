@@ -1,14 +1,10 @@
-/* Standalone professional-help page.
- *
- * Reachable any time, not only via the assessment's high branch — someone who
- * wants this shouldn't have to answer six questions to find it. Copy comes
- * from the server's RESULT_COPY["high"] so there is exactly one place the
- * wording lives; the baked-in fallback keeps the page useful offline.
- */
+/* Standalone professional-help page (public & offline-safe). */
 
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import MobileShell from "../components/MobileShell";
 import ProfessionalHelp from "../components/ProfessionalHelp";
+import { ArrowCircleLeftIcon } from "../components/Icons";
 import { DEFAULT_RESOURCES } from "../config";
 import { api } from "../api";
 
@@ -31,32 +27,29 @@ export default function Help() {
         setCopy({ headline: data.headline, body: data.body });
         setResources(data.resources);
       } catch {
-        /* offline or signed out — the fallback above already rendered */
+        /* offline or signed out — the baked-in fallback already rendered */
       }
     })();
   }, []);
 
   return (
-    <main id="main-screen">
-      <header className="app-header">
-        <img
-          src="/icons/icon.svg"
-          alt=""
-          className="logo"
-          width="44"
-          height="44"
-        />
-        <h1>Selfty</h1>
-        <Link to="/" className="header-link">
-          Support screen
+    <MobileShell showNav tone="warm">
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <Link to="/" className="wizard-back-btn" aria-label="Back to Home">
+          <ArrowCircleLeftIcon size={24} />
+          <span>Home</span>
         </Link>
-      </header>
+      </div>
+
+      <h1 className="page-title page-title-sm" style={{ marginTop: 8 }}>
+        Emergency Support
+      </h1>
 
       <ProfessionalHelp
         headline={copy.headline}
         body={copy.body}
         resources={resources}
       />
-    </main>
+    </MobileShell>
   );
 }

@@ -1,4 +1,4 @@
-/* Web Bluetooth pairing + reconnect for the physical button.
+/* Web Bluetooth pairing + reconnect for the physical Selfty Ring button.
  *
  * Hard constraint: Web Bluetooth only exists in Chrome/Edge on desktop and
  * Android. There is no Safari/iOS support and no polyfill. Callers surface
@@ -14,7 +14,10 @@ import {
 } from "../config";
 
 export function useBleButton(onTrigger) {
-  const supported = typeof navigator !== "undefined" && "bluetooth" in navigator;
+  const supported =
+    typeof navigator !== "undefined" &&
+    Boolean(navigator.bluetooth) &&
+    typeof navigator.bluetooth.requestDevice === "function";
 
   const [status, setStatus] = useState({
     text: "Not connected",
@@ -22,10 +25,13 @@ export function useBleButton(onTrigger) {
   });
   const [battery, setBattery] = useState(null);
   const [everConnected, setEverConnected] = useState(false);
+  const [deviceInfo, setDeviceInfo] = useState({ name: null, id: null });
 
   const deviceRef = useRef(null);
   const reconnectDelayRef = useRef(1000);
   const reconnectingRef = useRef(false);
+  const manualDisconnectRef = useRef(false);
+
   // Keep the latest callback without re-subscribing the BLE listener.
   const onTriggerRef = useRef(onTrigger);
   useEffect(() => {
@@ -61,6 +67,10 @@ export function useBleButton(onTrigger) {
     reconnectDelayRef.current = 1000;
     reconnectingRef.current = false;
     setEverConnected(true);
+    setDeviceInfo({
+      name: deviceRef.current?.name || "Selfty Ring",
+      id: deviceRef.current?.id || null,
+    });
     setStatus({
       text: "Connected — double-press the button anytime",
       kind: "connected",
@@ -68,11 +78,19 @@ export function useBleButton(onTrigger) {
   }, [updateBattery]);
 
   const scheduleReconnect = useCallback(() => {
-    if (reconnectingRef.current || !deviceRef.current) return;
+    if (reconnectingRef.current || !deviceRef.current || manualDisconnectRef.current) {
+      return;
+    }
     reconnectingRef.current = true;
     setTimeout(async () => {
       reconnectingRef.current = false;
-      if (!deviceRef.current || deviceRef.current.gatt.connected) return;
+      if (
+        manualDisconnectRef.current ||
+        !deviceRef.current ||
+        deviceRef.current.gatt.connected
+      ) {
+        return;
+      }
       try {
         await connectGatt();
       } catch (err) {
@@ -84,17 +102,25 @@ export function useBleButton(onTrigger) {
   }, [connectGatt]);
 
   const pair = useCallback(async () => {
+    if (!supported) return false;
+    manualDisconnectRef.current = false;
     try {
       setStatus({ text: "Choosing device…", kind: "connecting" });
       const device = await navigator.bluetooth.requestDevice({
         filters: [{ services: [SERVICE_UUID] }],
       });
       deviceRef.current = device;
+      setDeviceInfo({
+        name: device.name || "Selfty Ring",
+        id: device.id || null,
+      });
       device.addEventListener("gattserverdisconnected", () => {
+        if (manualDisconnectRef.current) return;
         setStatus({ text: "Connection lost — reconnecting…", kind: "connecting" });
         scheduleReconnect();
       });
       await connectGatt();
+      return true;
     } catch (err) {
       // NotFoundError = user dismissed the chooser; not a failure worth alarm.
       if (err.name === "NotFoundError") {
@@ -103,10 +129,40 @@ export function useBleButton(onTrigger) {
         console.error("Pairing failed:", err);
         setStatus({ text: "Couldn't connect — try again", kind: "disconnected" });
       }
+      return false;
     }
-  }, [connectGatt, scheduleReconnect]);
+  }, [supported, connectGatt, scheduleReconnect]);
 
+  const disconnect = useCallback(() => {
+    manualDisconnectRef.current = true;
+    reconnectingRef.current = false;
+    try {
+      if (deviceRef.current?.gatt?.connected) {
+        deviceRef.current.gatt.disconnect();
+      }
+    } catch {
+      /* already disconnected */
+    }
+    deviceRef.current = null;
+    setBattery(null);
+    setDeviceInfo({ name: null, id: null });
+    setStatus({ text: "Not connected", kind: "disconnected" });
+  }, []);
+
+  const connected = status.kind === "connected";
+  const connecting = status.kind === "connecting";
   const lowBattery = battery !== null && battery <= LOW_BATTERY_THRESHOLD;
 
-  return { supported, status, battery, lowBattery, everConnected, pair };
+  return {
+    supported,
+    status,
+    connected,
+    connecting,
+    battery,
+    lowBattery,
+    everConnected,
+    deviceInfo,
+    pair,
+    disconnect,
+  };
 }
