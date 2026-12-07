@@ -202,13 +202,6 @@ export default function SignUp() {
         <p className="auth-alt">
           Already have an account? <Link to="/signin">Login</Link>
         </p>
-
-        <section className="auth-support-card">
-          <p>Need support right now? You don't need an account.</p>
-          <Link className="btn btn-white btn-sm" to="/">
-            Open the support screen
-          </Link>
-        </section>
       </div>
     </MobileShell>
   );

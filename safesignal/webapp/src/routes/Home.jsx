@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import MobileShell from "../components/MobileShell";
 import {
   BellHelpIcon,
@@ -38,25 +38,35 @@ function initialsOf(name) {
 }
 
 export default function Home() {
+  const navigate = useNavigate();
   const { alert, ble, openPairModal } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const [dash, setDash] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
 
-  // Non-blocking account enrichment. A 401 or offline error is routine here —
-  // the panic surface stays fully usable without an account or network.
+  // Home requires a signed-in Selfty account; redirect to /signin on 401.
+  // If offline (no HTTP status), allow rendering so paired hardware/grounding
+  // remains usable without connectivity.
   useEffect(() => {
     let active = true;
     api("/dashboard")
       .then((data) => {
-        if (active) setDash(data);
+        if (!active) return;
+        setDash(data);
+        setAuthChecked(true);
       })
-      .catch(() => {
-        /* signed out or offline — stay in public/offline mode */
+      .catch((err) => {
+        if (!active) return;
+        if (err.status === 401) {
+          navigate("/signin", { replace: true });
+        } else {
+          setAuthChecked(true);
+        }
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [navigate]);
 
   // Arrived from the check-in result's "reach my contacts" button.
   const reach = searchParams.get("reach") === "1";
@@ -66,6 +76,16 @@ export default function Home() {
       setSearchParams({}, { replace: true });
     }
   }, [reach, alert, setSearchParams]);
+
+  if (!authChecked) {
+    return (
+      <MobileShell tone="gradient">
+        <p className="muted" style={{ textAlign: "center", marginTop: 64 }}>
+          Loading…
+        </p>
+      </MobileShell>
+    );
+  }
 
   const topContact = dash?.contacts?.[0] || null;
   const fallbackResource = (dash?.resources || DEFAULT_RESOURCES)[0];

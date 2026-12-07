@@ -24,7 +24,7 @@ export default function SignIn() {
       saveDeviceToken(res.device_token);
       // Straight into today's check-in if it's still open, otherwise Home.
       const dest = await postAuthDestination();
-      navigate(dest === "/dashboard" ? "/" : dest, { replace: true });
+      navigate(dest === "/dashboard" ? "/home" : dest, { replace: true });
     } catch (err) {
       if (err.status === 429) {
         setError("Too many attempts. Please wait a moment.");
@@ -95,13 +95,6 @@ export default function SignIn() {
         <p className="auth-alt">
           Need an account? <Link to="/signup">Sign Up</Link>
         </p>
-
-        <section className="auth-support-card">
-          <p>Need support right now? You never need to sign in for help.</p>
-          <Link className="btn btn-white btn-sm" to="/">
-            Open the support screen
-          </Link>
-        </section>
       </div>
     </MobileShell>
   );

@@ -5,8 +5,7 @@ export default function BottomNav() {
   return (
     <nav className="bottom-nav" aria-label="Main navigation">
       <NavLink
-        to="/"
-        end
+        to="/home"
         className={({ isActive }) => `bottom-nav-item${isActive ? " active" : ""}`}
       >
         {({ isActive }) => (

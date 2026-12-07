@@ -1,4 +1,4 @@
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import GroundingOverlay from "./components/GroundingOverlay";
 import PairDeviceModal from "./components/PairDeviceModal";
 import { AppProvider, useApp } from "./context/AppContext";
@@ -36,25 +36,26 @@ export default function App() {
   return (
     <AppProvider>
       <Routes>
-        {/* Public. `/` is the panic surface and must never require an account. */}
-        <Route path="/" element={<Home />} />
+        {/* Initial landing page: Figma Welcome (node 15:3) */}
+        <Route path="/" element={<Welcome />} />
         <Route path="/welcome" element={<Welcome />} />
         <Route path="/signin" element={<SignIn />} />
         <Route path="/signup" element={<SignUp />} />
         <Route path="/help" element={<Help />} />
-        <Route path="/activities" element={<Activities />} />
 
-        {/* Account & main tab pages */}
+        {/* Signed-in app routes */}
+        <Route path="/home" element={<Home />} />
+        <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/checkin" element={<CheckIn />} />
         <Route path="/checkin/:sessionId" element={<CheckIn />} />
         <Route path="/contacts" element={<Contacts />} />
         <Route path="/contacts/new" element={<ContactForm />} />
         <Route path="/contacts/:contactId/edit" element={<ContactForm />} />
         <Route path="/profile" element={<Profile />} />
-        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/activities" element={<Activities />} />
 
-        {/* Anything unknown lands on the support screen, not a 404. */}
-        <Route path="*" element={<Home />} />
+        {/* Unknown paths return to the Welcome landing page */}
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <GlobalModals />
     </AppProvider>

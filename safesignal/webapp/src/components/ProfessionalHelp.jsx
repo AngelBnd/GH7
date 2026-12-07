@@ -70,7 +70,7 @@ export default function ProfessionalHelp({ headline, body, resources }) {
       {/* Never a dead end. */}
       <p className="fine-print">
         Selfty is still here in the meantime —{" "}
-        <Link to="/">the grounding screen</Link> and your ring button both still
+        <Link to="/home">the grounding screen</Link> and your ring button both still
         work.
       </p>
     </section>

@@ -35,7 +35,7 @@ export default function Help() {
   return (
     <MobileShell showNav tone="warm">
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <Link to="/" className="wizard-back-btn" aria-label="Back to Home">
+        <Link to="/home" className="wizard-back-btn" aria-label="Back to Home">
           <ArrowCircleLeftIcon size={24} />
           <span>Home</span>
         </Link>

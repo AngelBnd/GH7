@@ -276,7 +276,7 @@ export default function CheckIn() {
         <p className="error-banner" role="alert">
           {pageError}
         </p>
-        <Link to="/" className="btn btn-white">
+        <Link to="/home" className="btn btn-white">
           Return to Home
         </Link>
       </MobileShell>
@@ -312,7 +312,7 @@ export default function CheckIn() {
               <span>Start Assessment</span>
               <ArrowCircleRightIcon size={20} />
             </button>
-            <Link to="/" className="btn btn-quiet">
+            <Link to="/home" className="btn btn-quiet">
               Back to Home
             </Link>
           </div>
@@ -414,7 +414,7 @@ export default function CheckIn() {
             {result.offer_reach_button && (
               <Link
                 className="btn btn-primary"
-                to="/?reach=1"
+                to="/home?reach=1"
                 style={{ marginTop: 6 }}
               >
                 Reach my contacts now
@@ -432,7 +432,7 @@ export default function CheckIn() {
             <span>{needsContact ? "Next: Emergency Contact" : "Continue to Journal"}</span>
             <ArrowCircleRightIcon size={20} />
           </button>
-          <Link to="/" className="btn btn-quiet">
+          <Link to="/home" className="btn btn-quiet">
             Return to Home
           </Link>
         </div>
@@ -487,7 +487,7 @@ export default function CheckIn() {
           <button type="button" className="btn btn-primary" onClick={saveJournal}>
             Save
           </button>
-          <Link className="btn btn-soft" to="/">
+          <Link className="btn btn-soft" to="/home">
             Return to Home
           </Link>
         </div>

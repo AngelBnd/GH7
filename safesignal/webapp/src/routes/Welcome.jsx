@@ -1,3 +1,9 @@
+/* Initial landing page — Figma Welcome (node 15:3).
+ *
+ * Selfty requires an account (buyers of Selfty Ring sign in or create an
+ * account before entering the app).
+ */
+
 import { Link } from "react-router-dom";
 import MobileShell from "../components/MobileShell";
 import { ArrowCircleRightIcon } from "../components/Icons";
@@ -11,10 +17,7 @@ export default function Welcome() {
         <div className="welcome-actions">
           <Link to="/signin" className="btn welcome-continue-btn">
             <span>Continue</span>
-            <ArrowCircleRightIcon size={22} />
-          </Link>
-          <Link to="/" className="btn btn-quiet">
-            Need support right now? Open Selfty without signing in
+            <ArrowCircleRightIcon size={21} />
           </Link>
         </div>
       </div>

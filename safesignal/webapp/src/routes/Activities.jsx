@@ -30,7 +30,7 @@ export default function Activities() {
             </p>
           </div>
           <div className="welcome-actions">
-            <Link to="/" className="btn btn-primary">
+            <Link to="/home" className="btn btn-primary">
               Return to Home
             </Link>
             <button
@@ -88,7 +88,7 @@ export default function Activities() {
   return (
     <MobileShell showNav tone="gradient">
       <div style={{ display: "flex", alignItems: "center" }}>
-        <Link to="/" className="wizard-back-btn">
+        <Link to="/home" className="wizard-back-btn">
           <ArrowCircleLeftIcon size={24} />
           <span>Home</span>
         </Link>
