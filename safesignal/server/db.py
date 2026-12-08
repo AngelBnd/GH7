@@ -56,7 +56,9 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     display_name: Mapped[str] = mapped_column(String(80))
+    phone_number: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Jakarta")
+    profile_completed: Mapped[bool] = mapped_column(Boolean, default=False)
     pre_assessment_completed: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
@@ -203,6 +205,19 @@ def init_db() -> None:
                 row[1]
                 for row in conn.execute(text("PRAGMA table_info(users)")).all()
             }
+            if "phone_number" not in user_cols:
+                conn.execute(
+                    text("ALTER TABLE users ADD COLUMN phone_number VARCHAR(20)")
+                )
+            if "profile_completed" not in user_cols:
+                # Existing accounts created before Complete Profile onboarding
+                # default to completed=1 so they aren't pushed back into onboarding.
+                conn.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN profile_completed "
+                        "BOOLEAN NOT NULL DEFAULT 1"
+                    )
+                )
             if "pre_assessment_completed" not in user_cols:
                 # Existing accounts created before pre-assessment onboarding existed
                 # default to completed=1 so they aren't trapped in first-time onboarding.

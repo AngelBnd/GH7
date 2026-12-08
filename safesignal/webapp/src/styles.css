@@ -607,6 +607,146 @@ textarea {
   background: var(--primary-hover);
 }
 
+/* ==== Complete Profile Screen (Figma 337:396) ==== */
+.complete-profile-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 68px 18px 40px;
+}
+
+.complete-profile-title {
+  margin: 0 0 56px;
+}
+
+.complete-profile-form {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.complete-profile-fields {
+  display: flex;
+  flex-direction: column;
+}
+
+.phone-prefix-wrap {
+  gap: 0;
+}
+
+.phone-prefix {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px 0 16px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(0, 0, 0, 0.9);
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.phone-prefix-input {
+  padding-left: 8px;
+}
+
+.complete-profile-save-btn {
+  margin-top: 156px;
+}
+
+/* ==== Emergency Contact Onboarding Screen (Figma 52:51) ==== */
+.emergency-onboard-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 58px 18px 36px;
+}
+
+.emergency-onboard-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 37px;
+  line-height: 1.15;
+  text-align: center;
+  color: #000000;
+  margin: 0 0 42px;
+}
+
+.emergency-onboard-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.emergency-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.emergency-input-wrap {
+  padding: 0;
+}
+
+.emergency-input-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 29px;
+  flex-shrink: 0;
+  color: #000000;
+  border-right: 1px solid rgba(0, 0, 0, 0.6);
+}
+
+.emergency-input {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: transparent;
+  padding: 0 14px;
+  font-size: 14px;
+  color: #000000;
+  outline: none;
+}
+
+.emergency-input::placeholder {
+  color: rgba(0, 0, 0, 0.5);
+  font-size: 14px;
+}
+
+.emergency-save-btn {
+  margin-top: 40px;
+}
+
+.emergency-divider {
+  margin: 24px 0 22px;
+  font-size: 11px;
+}
+
+.emergency-skip-btn {
+  height: 42px;
+  min-height: 42px;
+  border-radius: var(--radius-pill);
+  background: #ffffff;
+  color: #000000;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  box-shadow: 0 2px 6px rgba(0, 56, 122, 0.08);
+}
+
+.emergency-skip-btn:hover:not(:disabled) {
+  background: #f5faff;
+}
+
+.emergency-tip {
+  font-size: 10.5px;
+  line-height: 1.48;
+  color: #000000;
+  text-align: justify;
+  margin: 18px 4px 0;
+}
+
 /* ==== Auth Screens (Figma Login 24:81 / Sign Up 24:346) ==== */
 .auth-screen {
   flex: 1;
@@ -1968,8 +2108,19 @@ textarea {
   font-size: 14px;
   color: rgba(255, 255, 255, 0.92);
   text-decoration: underline;
+  margin: 0 0 4px;
+  display: block;
+}
+
+.profile-hero-phone {
+  font-size: 13.5px;
+  color: rgba(255, 255, 255, 0.88);
   margin: 0 0 14px;
   display: block;
+}
+
+.profile-hero-email:last-of-type {
+  margin-bottom: 14px;
 }
 
 .profile-edit-pill {

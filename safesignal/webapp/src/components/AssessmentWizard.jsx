@@ -213,7 +213,7 @@ export function AssessmentQuestionsScreen({
   );
 }
 
-/* Skippable post-assessment Emergency Contact screen (Figma 52:51). */
+/* Skippable post-assessment Emergency Contact screen — aligned with Figma node 52:51. */
 export function OnboardingEmergencyContact({ onDone }) {
   const [label, setLabel] = useState("");
   const [relation, setRelation] = useState("");
@@ -225,20 +225,31 @@ export function OnboardingEmergencyContact({ onDone }) {
   async function onSubmit(e) {
     e.preventDefault();
     setError(null);
+    setNote(null);
+
+    if (!label.trim()) {
+      setError("Please enter a contact name.");
+      return;
+    }
+    if (!phone.trim()) {
+      setError("Please enter a phone number.");
+      return;
+    }
+
     setBusy(true);
     try {
       const created = await api("/me/contacts", {
         method: "POST",
         body: {
-          label: label.trim() || "your trusted contact",
+          label: label.trim(),
           relation: relation.trim() || null,
-          phone,
+          phone: phone.trim(),
           priority: 0,
         },
       });
       if (created.phone_e164 !== phone.trim()) {
         setNote(`Saved as ${created.phone_e164} — that's the number we'll dial.`);
-        setTimeout(() => onDone(created), 1200);
+        setTimeout(() => onDone(created), 1000);
       } else {
         onDone(created);
       }
@@ -249,103 +260,98 @@ export function OnboardingEmergencyContact({ onDone }) {
   }
 
   return (
-    <div className="auth-screen">
-      <h1 className="page-title page-title-sm" style={{ marginBottom: 10 }}>
+    <div className="emergency-onboard-screen">
+      <h1 className="emergency-onboard-title">
         Emergency
         <br />
         Contact
       </h1>
-      <p
-        className="muted"
-        style={{ textAlign: "center", fontSize: 13.5, margin: "0 0 22px" }}
-      >
-        If you press your button, Selfty <strong>calls and texts</strong> this
-        person saying you pressed your button and could use support.
-      </p>
 
-      <form onSubmit={onSubmit}>
-        <div className="selfty-field">
-          <div className="selfty-input-wrap">
-            <span className="selfty-input-icon" aria-hidden="true">
-              <UserFieldIcon size={20} />
+      <form className="emergency-onboard-form" onSubmit={onSubmit} noValidate>
+        <div className="emergency-input-group">
+          <div className="login-input-wrap emergency-input-wrap">
+            <span className="emergency-input-icon" aria-hidden="true">
+              <UserFieldIcon size={21} />
             </span>
             <input
-              className="selfty-input"
+              className="emergency-input"
               type="text"
               placeholder="Name"
               aria-label="Contact name"
+              maxLength={80}
               value={label}
               onChange={(e) => setLabel(e.target.value)}
+              required
             />
           </div>
-        </div>
 
-        <div className="selfty-field">
-          <div className="selfty-input-wrap">
-            <span className="selfty-input-icon" aria-hidden="true">
-              <RelationIcon size={20} />
+          <div className="login-input-wrap emergency-input-wrap">
+            <span className="emergency-input-icon" aria-hidden="true">
+              <RelationIcon size={21} />
             </span>
             <input
-              className="selfty-input"
+              className="emergency-input"
               type="text"
-              placeholder="Relation (e.g. Sister, Partner)"
+              placeholder="Relation"
               aria-label="Relationship"
+              maxLength={60}
               value={relation}
               onChange={(e) => setRelation(e.target.value)}
             />
           </div>
-        </div>
 
-        <div className="selfty-field">
-          <div className="selfty-input-wrap">
-            <span className="selfty-input-icon" aria-hidden="true">
-              <PhoneIcon size={18} />
+          <div className="login-input-wrap emergency-input-wrap">
+            <span className="emergency-input-icon" aria-hidden="true">
+              <PhoneIcon size={19} />
             </span>
             <input
-              className="selfty-input"
+              className="emergency-input"
               type="tel"
-              placeholder="Phone Number (e.g. 0812 3456 7890)"
+              inputMode="tel"
+              placeholder="Phone Number"
               aria-label="Phone number"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               required
             />
           </div>
-          <span className="selfty-field-help">
-            Indonesian numbers starting with 08 are normalized to +628 automatically.
-          </span>
         </div>
 
         {error && (
-          <p className="error-banner" role="alert">
+          <p className="error-banner" role="alert" style={{ marginTop: 14, marginBottom: 0 }}>
             {error}
           </p>
         )}
         {note && (
-          <p className="hint-banner" role="status">
+          <p className="hint-banner" role="status" style={{ marginTop: 14, marginBottom: 0 }}>
             {note}
           </p>
         )}
 
-        <button type="submit" className="btn btn-primary" disabled={busy}>
-          <BookmarkAddIcon size={18} />
+        <button
+          type="submit"
+          className="btn btn-primary login-submit-btn emergency-save-btn"
+          disabled={busy}
+        >
+          <BookmarkAddIcon size={19} />
           <span>{busy ? "Saving…" : "Save Contact"}</span>
         </button>
       </form>
 
-      <div className="divider-or">or</div>
+      <div className="login-divider emergency-divider">or</div>
 
       <button
         type="button"
-        className="btn btn-white"
+        className="btn emergency-skip-btn"
+        disabled={busy}
         onClick={() => onDone(null)}
       >
         Skip for Now
       </button>
 
-      <p className="fine-print">
-        <strong>Tip:</strong> You can always add an emergency contact later in
-        Contacts. Until then, we'll provide trusted crisis hotline information
+      <p className="emergency-tip">
+        <strong>Tip</strong>: You can always add an emergency contact later in
+        Settings. Until then, we'll provide trusted crisis hotline information
         whenever appropriate.
       </p>
     </div>

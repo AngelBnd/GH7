@@ -130,8 +130,8 @@ export default function SignUp() {
       });
       saveDeviceToken(res.device_token);
       setAuthenticatedUser(res.user);
-      // New account: proceed straight into first-time Pre-Assessment (Figma 32:412).
-      navigate("/pre-assessment", { replace: true });
+      // New account: Complete Profile (Figma 337:396) -> Pre-Assessment -> Emergency Contact -> Home.
+      navigate("/complete-profile", { replace: true });
     } catch (err) {
       if (err.status === 409 || err.code === "email_already_registered") {
         setModal({

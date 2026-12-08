@@ -32,7 +32,6 @@ export default function PreAssessment() {
   const [pageError, setPageError] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [followUp, setFollowUp] = useState("");
-  const [contacts, setContacts] = useState([]);
 
   // Wizard phase: "intro" | "questions" | "result" | "contact"
   const [phase, setPhase] = useState("intro");
@@ -69,9 +68,6 @@ export default function PreAssessment() {
         if (!meta) return;
         setQuestions(meta.questions);
         setFollowUp(meta.q6_follow_up);
-
-        const mine = await guard("/me/contacts");
-        if (mine) setContacts(mine.contacts || []);
         setLoading(false);
       } catch (err) {
         setPageError(err.message || "Couldn't load your pre-assessment.");
@@ -79,6 +75,11 @@ export default function PreAssessment() {
       }
     })();
   }, [guard]);
+
+  // Ensure Complete Profile finishes before Pre-Assessment.
+  if (authUser?.profile_completed === false) {
+    return <Navigate to="/complete-profile" replace />;
+  }
 
   // If the account has already completed Pre-Assessment earlier (not during
   // this active session), send them directly to Home.
@@ -165,8 +166,6 @@ export default function PreAssessment() {
   // ---- Phase 3: Calm Result Screen (No Stage Labels, Always Shows 119) ----
   if (phase === "result" && result) {
     const isHigh = result.next_step === "professional_help";
-    const needsContact =
-      result.next_step === "collect_contact" && contacts.length === 0;
 
     return (
       <MobileShell tone={isHigh ? "warm" : "calm"}>
@@ -198,26 +197,14 @@ export default function PreAssessment() {
         )}
 
         <div className="stack" style={{ marginTop: "auto", paddingTop: 12 }}>
-          {needsContact ? (
-            <>
-              <button
-                type="button"
-                className="btn btn-white"
-                onClick={() => setPhase("contact")}
-              >
-                <span>Next: Emergency Contact</span>
-                <ArrowCircleRightIcon size={20} />
-              </button>
-              <Link to="/home" replace className="btn btn-quiet">
-                Continue to Home
-              </Link>
-            </>
-          ) : (
-            <Link to="/home" replace className="btn btn-white">
-              <span>Continue to Home</span>
-              <ArrowCircleRightIcon size={20} />
-            </Link>
-          )}
+          <button
+            type="button"
+            className="btn btn-white"
+            onClick={() => setPhase("contact")}
+          >
+            <span>Next: Emergency Contact</span>
+            <ArrowCircleRightIcon size={20} />
+          </button>
         </div>
       </MobileShell>
     );

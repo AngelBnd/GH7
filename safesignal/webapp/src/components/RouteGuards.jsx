@@ -34,7 +34,11 @@ export function GuestRoute({ children }) {
 
   if (authStatus === "authenticated") {
     const dest =
-      authUser?.pre_assessment_completed === false ? "/pre-assessment" : "/home";
+      authUser?.profile_completed === false
+        ? "/complete-profile"
+        : authUser?.pre_assessment_completed === false
+          ? "/pre-assessment"
+          : "/home";
     return <Navigate to={dest} replace />;
   }
 

@@ -759,3 +759,52 @@ def test_user_facing_server_copy_uses_selfty_branding():
     assert "selfty" in main.SMS_MESSAGE.lower()
 
 
+def test_complete_profile_saves_display_name_and_normalizes_phone(client):
+    res = signup(client, email="complete@example.com")
+    assert res.status_code == 200
+    assert res.json()["user"]["profile_completed"] is False
+    assert res.json()["user"]["phone_number"] is None
+
+    # Complete Profile via PATCH /me (Indonesian local format & +62 format)
+    upd = client.patch(
+        "/me",
+        json={"display_name": "Alvina", "phone_number": "0812 3456 7890"},
+    )
+    assert upd.status_code == 200
+    body = upd.json()
+    assert body["display_name"] == "Alvina"
+    assert body["phone_number"] == "+6281234567890"
+    assert body["profile_completed"] is True
+
+    # Persists across /me and /dashboard
+    assert client.get("/me").json()["phone_number"] == "+6281234567890"
+    assert client.get("/me").json()["profile_completed"] is True
+    dash = client.get("/dashboard").json()
+    assert dash["user"]["display_name"] == "Alvina"
+    assert dash["user"]["phone_number"] == "+6281234567890"
+    assert dash["user"]["profile_completed"] is True
+
+
+def test_complete_profile_rejects_invalid_phone_and_blank_name(client):
+    signup(client, email="badprof@example.com")
+
+    bad_phone = client.patch(
+        "/me", json={"display_name": "Alvina", "phone_number": "not-a-phone"}
+    )
+    assert bad_phone.status_code == 422
+
+    short_phone = client.patch(
+        "/me", json={"display_name": "Alvina", "phone_number": "123"}
+    )
+    assert short_phone.status_code == 422
+
+    blank_name = client.patch(
+        "/me", json={"display_name": "   ", "phone_number": "08123456789"}
+    )
+    assert blank_name.status_code == 422
+
+    # Profile remains incomplete after rejected updates
+    assert client.get("/me").json()["profile_completed"] is False
+
+
+

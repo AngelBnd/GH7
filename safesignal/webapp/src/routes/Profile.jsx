@@ -1,7 +1,6 @@
 /* Profile & Settings tab (Figma Profile 62:79).
  *
- * - Logout revokes auth sessions ONLY; the long-lived device token survives so
- *   the physical button keeps working even while signed out.
+ * - Logout revokes auth sessions and disconnects any active BLE ring link.
  * - Unpair explicitly revokes the device token and disconnects BLE.
  * - Delete Account calls DELETE /me (real purge of DB rows + events.log).
  */
@@ -34,6 +33,7 @@ export default function Profile() {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [nameInput, setNameInput] = useState("");
+  const [phoneInput, setPhoneInput] = useState("");
   const [tzInput, setTzInput] = useState("Asia/Jakarta");
   const [showAbout, setShowAbout] = useState(false);
   const [languageModalOpen, setLanguageModalOpen] = useState(false);
@@ -49,6 +49,7 @@ export default function Profile() {
         if (!active) return;
         setUser(me);
         setNameInput(me.display_name || "");
+        setPhoneInput(me.phone_number || "");
         setTzInput(me.timezone || "Asia/Jakarta");
         setLoading(false);
       })
@@ -68,11 +69,14 @@ export default function Profile() {
     setStatusMsg(null);
     setBusy(true);
     try {
+      const body = { display_name: nameInput.trim(), timezone: tzInput };
+      if (phoneInput.trim()) body.phone_number = phoneInput.trim();
       const updated = await api("/me", {
         method: "PATCH",
-        body: { display_name: nameInput.trim(), timezone: tzInput },
+        body,
       });
       setUser(updated);
+      setPhoneInput(updated.phone_number || "");
       setAuthenticatedUser(updated);
       setEditing(false);
       setStatusMsg("Profile updated.");
@@ -89,8 +93,8 @@ export default function Profile() {
     } catch {
       /* already signed out */
     }
-    // Clear auth state cleanly so guest routes (/, /signin, /signup) unlock.
-    // Device token intentionally survives so the physical panic button keeps working.
+    // Disconnect any active BLE Selfty Ring link and clear auth state cleanly.
+    ble.disconnect();
     clearAuth();
     navigate("/signin", { replace: true });
   }
@@ -135,6 +139,9 @@ export default function Profile() {
         <section className="profile-hero-card">
           <h2 className="profile-hero-name">{user.display_name}</h2>
           <span className="profile-hero-email">{user.email}</span>
+          {user.phone_number && (
+            <span className="profile-hero-phone">{user.phone_number}</span>
+          )}
           <button
             type="button"
             className="profile-edit-pill"
@@ -179,6 +186,18 @@ export default function Profile() {
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
                   required
+                />
+              </div>
+            </label>
+            <label className="selfty-field">
+              <span className="selfty-field-label">Phone Number</span>
+              <div className="selfty-input-wrap">
+                <input
+                  className="selfty-input"
+                  type="tel"
+                  placeholder="+6281234567890"
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value)}
                 />
               </div>
             </label>
@@ -329,8 +348,8 @@ export default function Profile() {
             <span>Logout</span>
           </button>
           <p className="fine-print">
-            Signing out won't stop your ring from working — it stays paired to
-            this browser unless you unpair it in About App.
+            Signing out will disconnect your Selfty Ring and pause ring alerts
+            until you sign back in.
           </p>
         </div>
       )}

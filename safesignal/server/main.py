@@ -417,6 +417,7 @@ class ContactReorderPayload(BaseModel):
 
 class ProfileUpdatePayload(BaseModel):
     display_name: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    phone_number: Optional[str] = Field(default=None, max_length=30)
     timezone: Optional[str] = Field(default=None, min_length=1, max_length=64)
 
 
@@ -424,6 +425,7 @@ class SignupPayload(BaseModel):
     email: str
     password: str
     display_name: str = Field(min_length=1, max_length=80)
+    phone_number: Optional[str] = Field(default=None, max_length=30)
     timezone: str = "Asia/Jakarta"
     contacts: list[ContactIn] = []   # skippable — see /auth/signup
 
@@ -508,6 +510,18 @@ def _set_session_cookie(response: Response, token: str) -> None:
 
 # ---- Auth -----------------------------------------------------------------
 
+def _user_public(user: User) -> dict:
+    return {
+        "id": user.id,
+        "email": user.email,
+        "display_name": user.display_name,
+        "phone_number": user.phone_number,
+        "timezone": user.timezone,
+        "profile_completed": bool(user.profile_completed),
+        "pre_assessment_completed": bool(user.pre_assessment_completed),
+    }
+
+
 def _auth_error(status_code: int, code: str, detail: str) -> JSONResponse:
     return JSONResponse(status_code=status_code, content={"code": code, "detail": detail})
 
@@ -566,6 +580,13 @@ def signup(
     except (ZoneInfoNotFoundError, ValueError):
         raise HTTPException(status_code=422, detail="Unknown timezone.")
 
+    normalized_user_phone = None
+    if payload.phone_number is not None and payload.phone_number.strip():
+        try:
+            normalized_user_phone = normalize_e164(payload.phone_number)
+        except InvalidPhoneNumber as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
     # Normalize every contact before creating anything, so a bad number doesn't
     # leave a half-made account behind.
     normalized = []
@@ -580,7 +601,9 @@ def signup(
         email=email,
         password_hash=auth_mod.hash_password(payload.password),
         display_name=payload.display_name,
+        phone_number=normalized_user_phone,
         timezone=payload.timezone,
+        profile_completed=bool(normalized_user_phone),
         pre_assessment_completed=False,
     )
     db.add(user)
@@ -604,13 +627,7 @@ def signup(
 
     log_event("signup", {"user_id": user.id, "contacts": len(normalized)})
     return {
-        "user": {
-            "id": user.id,
-            "display_name": user.display_name,
-            "email": user.email,
-            "timezone": user.timezone,
-            "pre_assessment_completed": bool(user.pre_assessment_completed),
-        },
+        "user": _user_public(user),
         "device_token": device_token,
         "contacts_configured": len(normalized),
     }
@@ -649,13 +666,7 @@ def signin(
     device_token = auth_mod.issue_device_token(db, user)
 
     return {
-        "user": {
-            "id": user.id,
-            "display_name": user.display_name,
-            "email": user.email,
-            "timezone": user.timezone,
-            "pre_assessment_completed": bool(user.pre_assessment_completed),
-        },
+        "user": _user_public(user),
         "device_token": device_token,
     }
 
@@ -681,13 +692,7 @@ def signout(
 
 @app.get("/me")
 def me(user: User = Depends(auth_mod.current_user)):
-    return {
-        "id": user.id,
-        "email": user.email,
-        "display_name": user.display_name,
-        "timezone": user.timezone,
-        "pre_assessment_completed": bool(user.pre_assessment_completed),
-    }
+    return _user_public(user)
 
 
 @app.patch("/me")
@@ -701,20 +706,21 @@ def update_me(
         if not cleaned:
             raise HTTPException(status_code=422, detail="Display name cannot be empty.")
         user.display_name = cleaned
+    if payload.phone_number is not None:
+        try:
+            user.phone_number = normalize_e164(payload.phone_number)
+        except InvalidPhoneNumber as e:
+            raise HTTPException(status_code=422, detail=str(e))
     if payload.timezone is not None:
         try:
             ZoneInfo(payload.timezone)
         except (ZoneInfoNotFoundError, ValueError):
             raise HTTPException(status_code=422, detail="Unknown timezone.")
         user.timezone = payload.timezone
+    if user.display_name and user.display_name.strip() and user.phone_number:
+        user.profile_completed = True
     db.commit()
-    return {
-        "id": user.id,
-        "email": user.email,
-        "display_name": user.display_name,
-        "timezone": user.timezone,
-        "pre_assessment_completed": bool(user.pre_assessment_completed),
-    }
+    return _user_public(user)
 
 
 @app.delete("/me")
@@ -1150,13 +1156,7 @@ def dashboard(
 
     # No streaks, no "you missed 3 days". A missed day is not a failure state.
     return {
-        "user": {
-            "id": user.id,
-            "display_name": user.display_name,
-            "email": user.email,
-            "timezone": user.timezone,
-            "pre_assessment_completed": bool(user.pre_assessment_completed),
-        },
+        "user": _user_public(user),
         "today": {
             "local_date": str(today),
             "checked_in": today_session is not None,

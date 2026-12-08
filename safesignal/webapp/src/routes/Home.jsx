@@ -34,7 +34,7 @@ function firstInitial(name) {
 
 export default function Home() {
   const navigate = useNavigate();
-  const { alert, ble, openPairModal, clearAuth } = useApp();
+  const { alert, ble, openPairModal, authUser, clearAuth } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const [dash, setDash] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
@@ -106,7 +106,7 @@ export default function Home() {
         <div>
           <p className="home-greeting-sub">{timeGreeting()}</p>
           <h1 className="home-greeting-name">
-            {dash?.user?.display_name || "Selfty"}
+            {dash?.user?.display_name || authUser?.display_name || "Selfty"}
           </h1>
         </div>
         <button

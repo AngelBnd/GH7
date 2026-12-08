@@ -4,6 +4,7 @@ import PairDeviceModal from "./components/PairDeviceModal";
 import { AuthRoute, GuestRoute } from "./components/RouteGuards";
 import { AppProvider, useApp } from "./context/AppContext";
 import CheckIn from "./routes/CheckIn";
+import CompleteProfile from "./routes/CompleteProfile";
 import ContactForm from "./routes/ContactForm";
 import Contacts from "./routes/Contacts";
 import Dashboard from "./routes/Dashboard";
@@ -74,7 +75,15 @@ export default function App() {
         {/* Public & offline-safe emergency help */}
         <Route path="/help" element={<Help />} />
 
-        {/* First-time Pre-Assessment after Sign Up (Figma 32:412) */}
+        {/* First-time onboarding after Sign Up: Complete Profile (337:396) -> Pre-Assessment (32:412) */}
+        <Route
+          path="/complete-profile"
+          element={
+            <AuthRoute>
+              <CompleteProfile />
+            </AuthRoute>
+          }
+        />
         <Route
           path="/pre-assessment"
           element={
