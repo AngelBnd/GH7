@@ -133,13 +133,34 @@ textarea {
 }
 
 @media (min-width: 520px) {
+  :root {
+    --frame-width: 420px;
+    --frame-height: min(calc(100dvh - 24px), 874px);
+    --frame-radius: 28px;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
   .app-viewport {
-    padding: 16px;
+    height: 100dvh;
+    min-height: 100dvh;
+    padding: 12px;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
   }
 
   .mobile-frame {
-    min-height: calc(100dvh - 32px);
-    border-radius: 28px;
+    width: var(--frame-width);
+    max-width: var(--frame-width);
+    height: var(--frame-height);
+    min-height: 0;
+    border-radius: var(--frame-radius);
     box-shadow: 0 20px 60px rgba(0, 62, 130, 0.16);
     overflow: hidden;
   }
@@ -176,12 +197,38 @@ textarea {
 }
 
 @media (min-width: 520px) {
+  .screen-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(0, 96, 200, 0.22) transparent;
+  }
+
+  .screen-content::-webkit-scrollbar {
+    width: 5px;
+  }
+
+  .screen-content::-webkit-scrollbar-thumb {
+    background: rgba(0, 96, 200, 0.2);
+    border-radius: 999px;
+  }
+
+  .mobile-frame.has-nav .screen-content {
+    padding-bottom: 24px;
+  }
+
   .bottom-nav {
-    position: sticky;
+    position: relative;
+    bottom: auto;
     left: auto;
     transform: none;
-    border-bottom-left-radius: 28px;
-    border-bottom-right-radius: 28px;
+    max-width: none;
+    flex-shrink: 0;
+    border-bottom-left-radius: var(--frame-radius);
+    border-bottom-right-radius: var(--frame-radius);
   }
 }
 
@@ -505,7 +552,7 @@ textarea {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  padding: 96px 12px 92px;
+  padding: clamp(44px, 10vh, 96px) 12px clamp(40px, 10vh, 92px);
   text-align: center;
 }
 
@@ -558,7 +605,7 @@ textarea {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  padding: 104px 16px 104px;
+  padding: clamp(48px, 11vh, 104px) 16px clamp(44px, 10vh, 104px);
   text-align: center;
 }
 
@@ -612,11 +659,11 @@ textarea {
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: 68px 18px 40px;
+  padding: clamp(30px, 6.5vh, 68px) 18px 28px;
 }
 
 .complete-profile-title {
-  margin: 0 0 56px;
+  margin: 0 0 clamp(26px, 5.5vh, 56px);
 }
 
 .complete-profile-form {
@@ -651,7 +698,7 @@ textarea {
 }
 
 .complete-profile-save-btn {
-  margin-top: 156px;
+  margin-top: clamp(44px, 13vh, 156px);
 }
 
 /* ==== Emergency Contact Onboarding Screen (Figma 52:51) ==== */
@@ -659,7 +706,7 @@ textarea {
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: 58px 18px 36px;
+  padding: clamp(24px, 5.5vh, 58px) 18px 28px;
 }
 
 .emergency-onboard-title {
@@ -669,7 +716,7 @@ textarea {
   line-height: 1.15;
   text-align: center;
   color: #000000;
-  margin: 0 0 42px;
+  margin: 0 0 clamp(22px, 4vh, 42px);
 }
 
 .emergency-onboard-form {
@@ -749,11 +796,11 @@ textarea {
 
 /* ==== Auth Screens (Figma Login 24:81 / Sign Up 24:346) ==== */
 .auth-screen {
-  flex: 1;
+  width: 100%;
+  margin: auto 0;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  padding: 20px 10px 32px;
+  padding: 16px 10px 28px;
 }
 
 .login-title {
@@ -763,7 +810,7 @@ textarea {
   line-height: 1.15;
   text-align: center;
   color: #000000;
-  margin: 0 0 44px;
+  margin: 0 0 clamp(24px, 4.5vh, 44px);
 }
 
 .login-field {
@@ -904,6 +951,14 @@ textarea {
   justify-content: center;
   padding: 24px;
   z-index: 120;
+}
+
+@media (min-width: 520px) {
+  .auth-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--frame-radius);
+  }
 }
 
 .auth-modal-card {
@@ -1465,6 +1520,8 @@ textarea {
 .sheet-panel {
   width: 100%;
   max-width: 430px;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
   background: var(--surface);
   border-top-left-radius: 40px;
   border-top-right-radius: 40px;
@@ -1474,9 +1531,29 @@ textarea {
 }
 
 .sheet-panel-figma {
-  min-height: 520px;
+  min-height: min(520px, 78%);
   display: flex;
   flex-direction: column;
+}
+
+@media (min-width: 520px) {
+  .sheet-backdrop {
+    top: 50%;
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    width: var(--frame-width);
+    height: var(--frame-height);
+    transform: translate(-50%, -50%);
+    border-radius: var(--frame-radius);
+    overflow: hidden;
+  }
+
+  .sheet-panel {
+    max-width: 100%;
+    border-bottom-left-radius: var(--frame-radius);
+    border-bottom-right-radius: var(--frame-radius);
+  }
 }
 
 .sheet-stage {
@@ -2397,11 +2474,11 @@ textarea {
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: 54px 18px 36px;
+  padding: clamp(24px, 5vh, 54px) 18px 28px;
 }
 
 .edit-profile-title {
-  margin: 0 0 38px;
+  margin: 0 0 clamp(22px, 4vh, 38px);
 }
 
 .edit-profile-select {
@@ -2529,6 +2606,31 @@ textarea {
   text-align: center;
 }
 
+@media (min-width: 520px) {
+  .support-overlay {
+    top: 50%;
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    width: var(--frame-width);
+    height: var(--frame-height);
+    transform: translate(-50%, -50%);
+    border-radius: var(--frame-radius);
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    box-shadow: 0 20px 60px rgba(0, 62, 130, 0.22);
+    scrollbar-width: thin;
+    scrollbar-color: rgba(0, 96, 200, 0.22) transparent;
+  }
+
+  .support-overlay-shell {
+    max-width: 100%;
+    min-height: 100%;
+    padding: 18px 22px 20px;
+  }
+}
+
 /* Subtle top stage progression (Breathing · Rhythm · Grounding) */
 .support-top-bar {
   display: flex;
@@ -2581,8 +2683,7 @@ textarea {
   flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  padding: 12px 0 16px;
+  padding: 8px 0 12px;
 }
 
 .support-stage-body {
@@ -2590,20 +2691,21 @@ textarea {
   flex-direction: column;
   align-items: center;
   width: 100%;
+  margin: auto 0;
 }
 
 .support-stage-title {
   font-family: var(--font-display);
-  font-size: 44px;
+  font-size: clamp(34px, 5.2vh, 44px);
   font-weight: 700;
   line-height: 1.12;
   color: #000000;
-  margin: 0 0 12px;
+  margin: 0 0 10px;
 }
 
 .support-stage-prompt {
   font-family: var(--font-sans);
-  font-size: 27px;
+  font-size: clamp(22px, 3.2vh, 27px);
   font-weight: 400;
   line-height: 1.25;
   color: #000000;
@@ -2643,17 +2745,17 @@ textarea {
 
 /* Orb Stage (Breathing & Rhythm — Figma 62:252, 62:263, 62:274) */
 .support-orb-stage {
-  width: 280px;
-  height: 280px;
-  margin: 18px auto 18px;
+  width: clamp(200px, 32vh, 280px);
+  height: clamp(200px, 32vh, 280px);
+  margin: clamp(10px, 2vh, 18px) auto;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .breath-orb {
-  width: 276px;
-  height: 276px;
+  width: clamp(196px, 31.5vh, 276px);
+  height: clamp(196px, 31.5vh, 276px);
   border-radius: 50%;
   background: radial-gradient(circle,
       rgba(255, 255, 255, 1) 0%,
@@ -2685,8 +2787,8 @@ textarea {
 
 /* Rhythm Focus Orb (Figma Rhythm 1 white glow -> Rhythm 2 red glow) */
 .rhythm-focus-orb {
-  width: 272px;
-  height: 272px;
+  width: clamp(192px, 31vh, 272px);
+  height: clamp(192px, 31vh, 272px);
   border-radius: 50%;
   border: none;
   padding: 0;
@@ -2772,14 +2874,14 @@ textarea {
 }
 
 .support-grounding-title {
-  font-size: 38px;
-  margin-bottom: 8px;
+  font-size: clamp(30px, 4.4vh, 38px);
+  margin-bottom: 6px;
 }
 
 .support-grounding-prompt {
-  font-size: 22px;
+  font-size: clamp(18px, 2.6vh, 22px);
   max-width: 280px;
-  margin-bottom: 18px;
+  margin-bottom: clamp(10px, 2vh, 18px);
 }
 
 .grounding-inputs {
@@ -2821,8 +2923,8 @@ textarea {
 }
 
 .grounding-mic-btn {
-  width: 84px;
-  height: 84px;
+  width: clamp(68px, 9.6vh, 84px);
+  height: clamp(68px, 9.6vh, 84px);
   border-radius: 50%;
   border: none;
   background: #ffffff;
