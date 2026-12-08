@@ -954,6 +954,12 @@ textarea {
   text-decoration: none;
 }
 
+.header-circle-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+  pointer-events: none;
+}
+
 /* Blue Ring Card */
 .ring-card {
   background: var(--primary);

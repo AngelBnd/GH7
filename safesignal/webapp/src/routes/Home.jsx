@@ -109,14 +109,15 @@ export default function Home() {
             {dash?.user?.display_name || "Selfty"}
           </h1>
         </div>
-        <Link
-          to="/help"
+        <button
+          type="button"
           className="header-circle-btn"
-          aria-label="Emergency support and professional help"
-          title="Emergency Support"
+          disabled
+          aria-label="Notifications (coming soon)"
+          title="Notifications coming soon"
         >
           <BellHelpIcon size={22} />
-        </Link>
+        </button>
       </header>
 
       {/* 1. My Ring Card (Figma 56:216 / 242:1443) */}
