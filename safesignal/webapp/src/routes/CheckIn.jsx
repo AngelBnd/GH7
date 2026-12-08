@@ -193,7 +193,7 @@ export default function CheckIn() {
 
   if (pageError) {
     return (
-      <MobileShell showNav tone="gradient">
+      <MobileShell tone="gradient">
         <h1 className="page-title page-title-sm">Check In</h1>
         <p className="error-banner" role="alert">
           {pageError}
@@ -312,7 +312,7 @@ export default function CheckIn() {
 
   // ---- Phase 5: Already Checked In Today ----------------------------------
   return (
-    <MobileShell showNav tone="gradient">
+    <MobileShell tone="gradient">
       <h1 className="page-title page-title-sm">Daily Check-In</h1>
 
       <section className="result-card">
