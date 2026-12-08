@@ -8,6 +8,7 @@
 
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import AuthModal from "../components/AuthModal";
 import MobileShell from "../components/MobileShell";
 import {
   ChevronRightIcon,
@@ -35,6 +36,7 @@ export default function Profile() {
   const [nameInput, setNameInput] = useState("");
   const [tzInput, setTzInput] = useState("Asia/Jakarta");
   const [showAbout, setShowAbout] = useState(false);
+  const [languageModalOpen, setLanguageModalOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [statusMsg, setStatusMsg] = useState(null);
   const [error, setError] = useState(null);
@@ -226,15 +228,11 @@ export default function Profile() {
         <button
           type="button"
           className="profile-menu-row"
-          onClick={() =>
-            updatePrefs({
-              language: prefs.language === "en-US" ? "id-ID" : "en-US",
-            })
-          }
+          onClick={() => setLanguageModalOpen(true)}
         >
           <span>Language</span>
           <span className="profile-menu-right">
-            <span>{prefs.language === "id-ID" ? "Bahasa Indonesia" : "English"}</span>
+            <span>English</span>
             <ChevronRightIcon size={18} />
           </span>
         </button>
@@ -336,6 +334,14 @@ export default function Profile() {
           </p>
         </div>
       )}
+      <AuthModal
+        open={languageModalOpen}
+        tone="info"
+        title="Language"
+        message="Only English is available for now. More languages will be supported in a future update."
+        closeLabel="Got it"
+        onClose={() => setLanguageModalOpen(false)}
+      />
     </MobileShell>
   );
 }

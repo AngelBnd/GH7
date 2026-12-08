@@ -28,7 +28,7 @@ function loadPrefs() {
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
-        language: parsed.language === "id-ID" ? "id-ID" : "en-US",
+        language: "en-US",
         soundEffects: Boolean(parsed.soundEffects),
       };
     }
