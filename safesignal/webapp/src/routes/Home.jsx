@@ -1,9 +1,7 @@
-/* Unified Home / Support surface (Figma Home 56:216 & Home: Connected 242:1443).
- *
- * SAFETY RULE: `/` works signed out, offline, from a cold start — NEVER block
- * this page behind a login wall. If the user happens to be signed in, we enrich
- * the view with their greeting, today's check-in state, contacts, and private
- * journals via /dashboard in the background.
+/* Home screen — aligned with Figma:
+ *   - Home (node 56:216): user has saved contacts -> "Recent Contacts"
+ *   - Home: Default (node 330:300): no saved contacts -> "Emergency Contact" / "Suicide Hotline"
+ *   - Home: Connected (node 242:1443): Selfty Ring connected state with battery
  */
 
 import { useEffect, useState } from "react";
@@ -29,12 +27,9 @@ function timeGreeting() {
   return "Good Evening,";
 }
 
-function initialsOf(name) {
-  if (!name) return "?";
-  const parts = name.trim().split(/\s+/);
-  return parts.length >= 2
-    ? (parts[0][0] + parts[1][0]).toUpperCase()
-    : parts[0].slice(0, 2).toUpperCase();
+function firstInitial(name) {
+  if (!name || !name.trim()) return "?";
+  return name.trim()[0].toUpperCase();
 }
 
 export default function Home() {
@@ -89,15 +84,20 @@ export default function Home() {
 
   const topContact = dash?.contacts?.[0] || null;
   const fallbackResource = (dash?.resources || DEFAULT_RESOURCES)[0];
-  const journals = (dash?.recent_sessions || []).filter(
-    (s) => s.journal && s.journal.trim()
-  );
 
   const pillLabel = ble.connected
     ? "Connected"
     : ble.connecting
       ? "Connecting…"
       : "Not Connected";
+
+  function handleRingAction() {
+    openPairModal();
+    // Web Bluetooth requires requestDevice() inside a direct user gesture.
+    if (ble.supported && !ble.connected && ble.pairStage !== "found") {
+      ble.scan();
+    }
+  }
 
   return (
     <MobileShell showNav tone="gradient">
@@ -118,7 +118,7 @@ export default function Home() {
         </Link>
       </header>
 
-      {/* 1. My Ring Card (Figma 220:170 / 242:1480) */}
+      {/* 1. My Ring Card (Figma 56:216 / 242:1443) */}
       <section className="ring-card" aria-label="My Ring">
         <div className="ring-card-top">
           <div>
@@ -156,8 +156,8 @@ export default function Home() {
               </>
             ) : !ble.supported ? (
               <p className="ring-copy">
-                Web Bluetooth isn't supported in this browser. Use the support
-                button below anytime.
+                Web Bluetooth isn't supported in this browser. Use support below
+                anytime.
               </p>
             ) : (
               <p className="ring-copy">
@@ -177,17 +177,13 @@ export default function Home() {
           id="connect-btn"
           type="button"
           className="btn btn-white ring-action-btn"
-          onClick={openPairModal}
+          onClick={handleRingAction}
         >
-          {ble.connected
-            ? "Manage Ring"
-            : ble.everConnected
-              ? "Reconnect Ring"
-              : "Connect Now"}
+          {ble.connected ? "Manage Ring" : "Connect Now"}
         </button>
       </section>
 
-      {/* 2. Daily Check-In Card (Figma 220:268 — calm neutral copy, zero streaks/guilt) */}
+      {/* 2. Daily Check-In Card (Figma 56:216) */}
       <section className="checkin-card" aria-label="Daily Check-In">
         <h2 className="checkin-card-title">How are you feeling today?</h2>
         <p className="checkin-card-meta">
@@ -195,155 +191,112 @@ export default function Home() {
           <span>Takes about 2 minutes</span>
         </p>
 
-        {dash ? (
-          dash.today.checked_in ? (
-            <>
-              <Link
-                to={`/checkin/${dash.today.session_id}`}
-                className="btn btn-primary checkin-card-btn"
-              >
-                <CheckCircleIcon size={16} />
-                <span>Open Today's Entry</span>
-              </Link>
-              <div className="checkin-card-footer">
-                <span>Checked in today</span>
-                <span>Private &amp; editable anytime</span>
-              </div>
-            </>
-          ) : (
-            <>
-              <Link to="/checkin" className="btn btn-primary checkin-card-btn">
-                <CheckCircleIcon size={16} />
-                <span>Check In Now</span>
-              </Link>
-              <div className="checkin-card-footer">
-                <span>One private check-in per day</span>
-                <span>No scores or streaks</span>
-              </div>
-            </>
-          )
-        ) : (
+        {dash?.today?.checked_in ? (
           <>
-            <Link to="/signin" className="btn btn-primary checkin-card-btn">
-              <CheckCircleIcon size={16} />
-              <span>Sign In to Check In</span>
+            <Link
+              to={`/checkin/${dash.today.session_id}`}
+              className="btn btn-primary checkin-card-btn"
+            >
+              <CheckCircleIcon size={15} />
+              <span>Checked In Today</span>
             </Link>
             <div className="checkin-card-footer">
-              <span>Optional private account</span>
-              <Link to="/signup">Create account</Link>
+              <span>Daily check-in completed</span>
+              <span className="checkin-footer-status">
+                <span className="checkin-footer-dot" aria-hidden="true" />
+                <span>Today</span>
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <Link to="/checkin" className="btn btn-primary checkin-card-btn">
+              <CheckCircleIcon size={15} />
+              <span>Check In Now</span>
+            </Link>
+            <div className="checkin-card-footer">
+              <span>One private check-in per day</span>
+              <span className="checkin-footer-status">
+                <span className="checkin-footer-dot" aria-hidden="true" />
+                <span>Ready now</span>
+              </span>
             </div>
           </>
         )}
       </section>
 
-      {/* 3. Instant Panic / Support Button (Figma 220:366 — synchronous & offline) */}
+      {/* 3. Support Now Banner (Figma 56:216) */}
       <button
         type="button"
         className="support-banner"
         onClick={() => alert.startAlert("manual")}
       >
         <span className="support-banner-left">
-          <HandHeartIcon size={34} />
-          <span>I'd like support now</span>
+          <HandHeartIcon size={36} />
+          <span>I’d like support now</span>
         </span>
-        <ChevronRightIcon size={20} />
+        <ChevronRightIcon size={18} />
       </button>
 
-      {/* 4. Recent Contacts / Default Crisis Line Card (Figma 228:710) */}
-      <section className="recent-contacts-card" aria-label="Recent Contacts">
-        <h2 className="recent-contacts-title">
-          {topContact ? "Recent Contacts" : "Call Someone Right Now"}
-        </h2>
-        <p className="recent-contacts-sub">
-          {topContact
-            ? "Your top-priority trusted companion"
-            : "Always available — taps directly into your phone dialer"}
-        </p>
-
+      {/* 4. Recent Contacts (Figma 56:216) OR Emergency Contact Fallback (Figma 330:300) */}
+      <section
+        className="recent-contacts-card"
+        aria-label={topContact ? "Recent Contacts" : "Emergency Contact"}
+      >
         {topContact ? (
-          <div className="recent-contact-row">
-            <div className="contact-avatar avatar-tone-3" aria-hidden="true">
-              {initialsOf(topContact.label)}
+          <>
+            <h2 className="recent-contacts-title">Recent Contacts</h2>
+            <p className="recent-contacts-sub">
+              People you've reached out to recently
+            </p>
+
+            <div className="recent-contact-row">
+              <div className="contact-avatar home-contact-avatar" aria-hidden="true">
+                {firstInitial(topContact.label)}
+              </div>
+              <div className="recent-contact-info">
+                <p className="recent-contact-name">{topContact.label}</p>
+                <p className="recent-contact-rel">
+                  {topContact.relation
+                    ? `Relation: ${topContact.relation}`
+                    : topContact.phone_e164}
+                </p>
+              </div>
+              <a
+                href={`tel:${topContact.phone_e164}`}
+                className="call-pill-btn"
+                aria-label={`Call ${topContact.label}`}
+              >
+                <PhoneIcon size={19} />
+              </a>
             </div>
-            <div className="recent-contact-info">
-              <p className="recent-contact-name">{topContact.label}</p>
-              <p className="recent-contact-rel">
-                {topContact.relation
-                  ? `Relation: ${topContact.relation}`
-                  : topContact.phone_e164}
-              </p>
-            </div>
-            <a
-              href={`tel:${topContact.phone_e164}`}
-              className="call-pill-btn"
-              aria-label={`Call ${topContact.label}`}
-            >
-              <PhoneIcon size={18} />
-            </a>
-          </div>
+          </>
         ) : (
-          <div className="recent-contact-row">
-            <div className="contact-avatar avatar-tone-2" aria-hidden="true">
-              119
+          <>
+            <h2 className="recent-contacts-title">Emergency Contact</h2>
+            <p className="recent-contacts-sub">
+              People you can reach out for help
+            </p>
+
+            <div className="recent-contact-row">
+              <div className="contact-avatar home-contact-avatar" aria-hidden="true">
+                SH
+              </div>
+              <div className="recent-contact-info">
+                <p className="recent-contact-name">Suicide Hotline</p>
+                <p className="recent-contact-rel">Default Emergency Contact</p>
+              </div>
+              <a
+                href={`tel:${fallbackResource.tel}`}
+                className="call-pill-btn"
+                aria-label={`Call Suicide Hotline (${fallbackResource.label})`}
+              >
+                <PhoneIcon size={19} />
+              </a>
             </div>
-            <div className="recent-contact-info">
-              <p className="recent-contact-name">Call {fallbackResource.label}</p>
-              <p className="recent-contact-rel">{fallbackResource.note}</p>
-            </div>
-            <a
-              href={`tel:${fallbackResource.tel}`}
-              className="call-pill-btn"
-              aria-label={`Call ${fallbackResource.label}`}
-            >
-              <PhoneIcon size={18} />
-            </a>
-          </div>
+          </>
         )}
       </section>
-
-      {/* 5. Voluntary Calming Activities Shortcut */}
-      <section className="soft-card">
-        <h2>Calming Activities</h2>
-        <p>
-          Practice breathing, gentle focus, or 3-3-3 grounding anytime — without
-          sending an alert.
-        </p>
-        <Link to="/activities" className="btn btn-soft btn-sm">
-          Open Activities
-        </Link>
-      </section>
-
-      {/* 6. Private Journal Entries (shown verbatim when signed in — never analyzed) */}
-      {dash && (
-        <section className="soft-card" aria-label="Your journal">
-          <h2>Your Journal</h2>
-          <p>Only you can read these.</p>
-          {journals.length === 0 ? (
-            <p className="muted" style={{ marginBottom: 0 }}>
-              Nothing written yet.
-            </p>
-          ) : (
-            journals.slice(0, 5).map((s) => (
-              <article className="journal-item" key={s.id}>
-                <div className="journal-item-head">
-                  <span className="journal-item-date">{s.local_date}</span>
-                  <Link to={`/checkin/${s.id}`} style={{ fontSize: 12.5, fontWeight: 600 }}>
-                    Edit
-                  </Link>
-                </div>
-                <p className="journal-item-body">{s.journal}</p>
-              </article>
-            ))
-          )}
-        </section>
-      )}
-
-      <footer className="fine-print">
-        Keep this tab open in Chrome or Edge (Android or desktop) so your ring
-        stays connected. Your crisis hotline{" "}
-        <a href={`tel:${fallbackResource.tel}`}>{fallbackResource.label}</a> is
-        always one tap away.
-      </footer>
     </MobileShell>
   );
 }

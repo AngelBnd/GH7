@@ -741,6 +741,7 @@ textarea {
     opacity: 0;
     transform: translateY(8px) scale(0.97);
   }
+
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
@@ -877,28 +878,28 @@ textarea {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  margin: 10px 0 20px;
+  margin: 18px 0 22px;
 }
 
 .home-greeting-sub {
-  font-size: 15px;
-  color: var(--ink-soft);
+  font-size: 16px;
+  color: rgba(0, 0, 0, 0.7);
   margin: 0 0 2px;
 }
 
 .home-greeting-name {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 36px;
+  font-size: 40px;
   line-height: 1.08;
   margin: 0;
-  color: var(--ink);
+  color: #000000;
   word-break: break-word;
 }
 
 .header-circle-btn {
-  width: 42px;
-  height: 42px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   background: var(--surface);
   border: none;
@@ -907,6 +908,7 @@ textarea {
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
+  margin-top: 10px;
   box-shadow: 0 3px 10px rgba(0, 60, 130, 0.1);
   text-decoration: none;
 }
@@ -1059,9 +1061,22 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 12px;
-  font-size: 11.5px;
-  color: var(--ink-soft);
+  margin-top: 14px;
+  font-size: 10.5px;
+  color: rgba(0, 0, 0, 0.78);
+}
+
+.checkin-footer-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.checkin-footer-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d0d5dd;
 }
 
 /* Support Banner Button */
@@ -1151,6 +1166,15 @@ textarea {
   background: #eaf7ef;
 }
 
+.home-contact-avatar {
+  width: 63px;
+  height: 63px;
+  background: #eaf7ef;
+  font-size: 20px;
+  font-weight: 400;
+  color: #000000;
+}
+
 .recent-contact-info {
   flex: 1;
   min-width: 0;
@@ -1167,8 +1191,8 @@ textarea {
 }
 
 .recent-contact-rel {
-  font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.88);
+  font-size: 10.5px;
+  color: rgba(0, 0, 0, 0.6);
   margin: 2px 0 0;
 }
 
@@ -1190,7 +1214,7 @@ textarea {
   color: var(--success-ink);
 }
 
-/* Home Quick Links & Journal Section */
+/* Shared White Surface Card (used in CheckIn, Profile, Contacts) */
 .soft-card {
   background: rgba(255, 255, 255, 0.92);
   border-radius: var(--radius-card);
@@ -1209,36 +1233,6 @@ textarea {
   font-size: 13.5px;
   color: var(--ink-soft);
   margin: 0 0 12px;
-}
-
-.journal-item {
-  border-top: 1px solid #e6eef7;
-  padding: 10px 0;
-}
-
-.journal-item:first-of-type {
-  border-top: none;
-  padding-top: 4px;
-}
-
-.journal-item-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 4px;
-}
-
-.journal-item-date {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--primary-deep);
-}
-
-.journal-item-body {
-  margin: 0;
-  font-size: 13.5px;
-  color: var(--ink);
-  white-space: pre-wrap;
 }
 
 /* ==== Resource Links (Always accessible tap-to-dial 119) ==== */
@@ -1285,40 +1279,148 @@ textarea {
   width: 100%;
   max-width: 430px;
   background: var(--surface);
-  border-top-left-radius: 28px;
-  border-top-right-radius: 28px;
-  padding: 14px 28px 30px;
+  border-top-left-radius: 40px;
+  border-top-right-radius: 40px;
+  padding: 15px 28px 34px;
   text-align: center;
   box-shadow: 0 -10px 40px rgba(0, 34, 80, 0.2);
 }
 
+.sheet-panel-figma {
+  min-height: 520px;
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 18px;
+}
+
 .sheet-handle {
-  width: 112px;
-  height: 6px;
+  width: 125px;
+  height: 8px;
   border-radius: 999px;
   background: var(--primary-deep);
-  margin: 0 auto 22px;
+  margin: 0 auto 14px;
 }
 
 .sheet-title {
   font-family: var(--font-display);
-  font-size: 32px;
+  font-size: 30px;
   font-weight: 700;
+  color: #000000;
   margin: 0 0 8px;
 }
 
 .sheet-sub {
-  font-size: 13.5px;
+  font-size: 13px;
   color: var(--ink-soft);
-  margin: 0 0 20px;
+  max-width: 280px;
+  margin: 0 auto 12px;
+}
+
+.search-scan-stage {
+  position: relative;
+  width: 260px;
+  height: 250px;
+  margin: 8px auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.search-scan-stage-compact {
+  height: 165px;
+}
+
+.search-magnifier-img {
+  width: 96px;
+  height: 108px;
+  object-fit: contain;
+  animation: magnifierScan 4.8s ease-in-out infinite;
+}
+
+.search-magnifier-static {
+  width: 92px;
+  height: 104px;
+  object-fit: contain;
+}
+
+@keyframes magnifierScan {
+
+  0%,
+  100% {
+    transform: translate(-56px, -46px) rotate(-6deg);
+  }
+
+  18% {
+    transform: translate(58px, -44px) rotate(6deg);
+  }
+
+  36% {
+    transform: translate(4px, 0px) rotate(-2deg);
+  }
+
+  54% {
+    transform: translate(-54px, 46px) rotate(-8deg);
+  }
+
+  72% {
+    transform: translate(52px, 44px) rotate(8deg);
+  }
+
+  88% {
+    transform: translate(0px, -4px) rotate(0deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-magnifier-img {
+    animation: none;
+    transform: none;
+  }
+}
+
+.sheet-spinner-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .sheet-ring-visual {
   width: 170px;
   height: 150px;
   object-fit: contain;
-  margin: 4px auto 12px;
+  margin: 4px auto 10px;
   display: block;
+}
+
+.sheet-ring-visual-lg {
+  width: 196px;
+  height: 176px;
+}
+
+.sheet-actions {
+  width: 100%;
+  max-width: 278px;
+  margin: 14px auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sheet-pill-btn {
+  height: 40px;
+  min-height: 40px;
+  border-radius: var(--radius-pill);
+  font-size: 15px;
+  font-weight: 500;
 }
 
 .sheet-device-name {
