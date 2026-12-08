@@ -1,45 +1,54 @@
-/* Account creation.
+/* Sign Up screen — aligned with Figma Sign Up (node 24:346).
  *
- * Trusted contacts are collected right after the initial C-SSRS check-in
- * (none/low/moderate branch) or anytime from the Contacts tab, matching the
- * existing skippable flow so nothing gates entry to a crisis app.
+ * Timezone is auto-detected silently from the browser behind the scenes (with
+ * Asia/Jakarta fallback) so daily check-in midnight rollovers work without
+ * asking the user to pick a timezone. Display name is derived cleanly from the
+ * email local-part and can be edited anytime in Profile.
+ *
+ * OAuth buttons (Google / Apple) match the Figma UI and are not connected yet.
  */
 
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import MobileShell from "../components/MobileShell";
-import { EyeIcon } from "../components/Icons";
+import { AppleIcon, EyeIcon, GoogleIcon } from "../components/Icons";
 import { api, saveDeviceToken } from "../api";
 
-const SUPPORTED_ZONES = [
-  { value: "Asia/Jakarta", label: "Jakarta (WIB)" },
-  { value: "Asia/Makassar", label: "Makassar (WITA)" },
-  { value: "Asia/Jayapura", label: "Jayapura (WIT)" },
-  { value: "UTC", label: "UTC" },
-];
-
-function defaultTimezone() {
+function detectTimezone() {
   try {
-    const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (SUPPORTED_ZONES.some((z) => z.value === detected)) return detected;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz && typeof tz === "string") return tz;
   } catch {
     /* ignore */
   }
   return "Asia/Jakarta";
 }
 
+function displayNameFromEmail(email) {
+  const local = email.trim().split("@")[0] || "";
+  const cleaned = local
+    .replace(/[._-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "Selfty User";
+  return cleaned
+    .split(" ")
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ""))
+    .join(" ")
+    .slice(0, 80);
+}
+
 export default function SignUp() {
   const navigate = useNavigate();
   const [form, setForm] = useState({
-    display_name: "",
     email: "",
     password: "",
     confirm_password: "",
-    timezone: defaultTimezone(),
   });
   const [showPw, setShowPw] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -47,8 +56,11 @@ export default function SignUp() {
   async function onSubmit(e) {
     e.preventDefault();
     setError(null);
-    if (!form.display_name.trim()) {
-      return setError("Please enter your name.");
+    setNotice(null);
+
+    const email = form.email.trim();
+    if (!email) {
+      return setError("Please enter your e-mail.");
     }
     if (form.password.length < 8) {
       return setError("Password needs to be at least 8 characters.");
@@ -62,53 +74,43 @@ export default function SignUp() {
       const res = await api("/auth/signup", {
         method: "POST",
         body: {
-          display_name: form.display_name.trim(),
-          email: form.email.trim(),
+          display_name: displayNameFromEmail(email),
+          email,
           password: form.password,
-          timezone: form.timezone,
+          timezone: detectTimezone(),
           contacts: [],
         },
       });
-      // Store the device token so the panic button works even when signed out.
+      // Store the device token so the physical button keeps working even offline.
       saveDeviceToken(res.device_token);
-      // New account: today's check-in is open, so go straight there.
+      // New account: proceed straight into pre-assessment (/checkin).
       navigate("/checkin", { replace: true });
     } catch (err) {
       setError(
         err.status === 409
-          ? "That email is already registered. Try signing in."
+          ? "That email is already registered. Try logging in."
           : err.message || "Couldn't create your account. Please try again."
       );
       setBusy(false);
     }
   }
 
+  function handleOAuthPlaceholder(provider) {
+    setError(null);
+    setNotice(`${provider} sign-up is not connected yet. Please sign up with e-mail and password.`);
+  }
+
   return (
     <MobileShell tone="gradient">
       <div className="auth-screen">
-        <h1 className="page-title page-title-sm">Sign Up</h1>
+        <h1 className="login-title">Sign Up</h1>
 
         <form onSubmit={onSubmit} noValidate>
-          <label className="selfty-field">
-            <span className="selfty-field-label">Name</span>
-            <div className="selfty-input-wrap">
+          <label className="login-field">
+            <span className="login-field-label">E-mail</span>
+            <div className="login-input-wrap">
               <input
-                className="selfty-input"
-                type="text"
-                autoComplete="name"
-                placeholder="Enter your name"
-                value={form.display_name}
-                onChange={set("display_name")}
-                required
-              />
-            </div>
-          </label>
-
-          <label className="selfty-field">
-            <span className="selfty-field-label">E-mail</span>
-            <div className="selfty-input-wrap">
-              <input
-                className="selfty-input"
+                className="login-input"
                 type="email"
                 autoComplete="email"
                 placeholder="Enter your e-mail"
@@ -119,11 +121,11 @@ export default function SignUp() {
             </div>
           </label>
 
-          <label className="selfty-field">
-            <span className="selfty-field-label">Password</span>
-            <div className="selfty-input-wrap">
+          <label className="login-field">
+            <span className="login-field-label">Password</span>
+            <div className="login-input-wrap">
               <input
-                className="selfty-input"
+                className="login-input"
                 type={showPw ? "text" : "password"}
                 autoComplete="new-password"
                 placeholder="Enter your password"
@@ -138,17 +140,16 @@ export default function SignUp() {
                 onClick={() => setShowPw((v) => !v)}
                 aria-label={showPw ? "Hide password" : "Show password"}
               >
-                <EyeIcon off={!showPw} size={20} />
+                <EyeIcon off={!showPw} size={22} />
               </button>
             </div>
-            <span className="selfty-field-help">At least 8 characters.</span>
           </label>
 
-          <label className="selfty-field">
-            <span className="selfty-field-label">Confirm Password</span>
-            <div className="selfty-input-wrap">
+          <label className="login-field">
+            <span className="login-field-label">Confirm Password</span>
+            <div className="login-input-wrap">
               <input
-                className="selfty-input"
+                className="login-input"
                 type={showConfirm ? "text" : "password"}
                 autoComplete="new-password"
                 placeholder="Re-type your password"
@@ -163,29 +164,9 @@ export default function SignUp() {
                 onClick={() => setShowConfirm((v) => !v)}
                 aria-label={showConfirm ? "Hide confirm password" : "Show confirm password"}
               >
-                <EyeIcon off={!showConfirm} size={20} />
+                <EyeIcon off={!showConfirm} size={22} />
               </button>
             </div>
-          </label>
-
-          <label className="selfty-field">
-            <span className="selfty-field-label">Time Zone</span>
-            <div className="selfty-input-wrap">
-              <select
-                className="selfty-select"
-                value={form.timezone}
-                onChange={set("timezone")}
-              >
-                {SUPPORTED_ZONES.map((z) => (
-                  <option key={z.value} value={z.value}>
-                    {z.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <span className="selfty-field-help">
-              Your daily check-in resets at midnight in this zone.
-            </span>
           </label>
 
           {error && (
@@ -193,11 +174,41 @@ export default function SignUp() {
               {error}
             </p>
           )}
+          {notice && (
+            <p className="hint-banner" role="status">
+              {notice}
+            </p>
+          )}
 
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <button
+            type="submit"
+            className="btn btn-primary login-submit-btn"
+            disabled={busy}
+          >
             {busy ? "Creating…" : "Sign Up"}
           </button>
         </form>
+
+        <div className="login-divider">or</div>
+
+        <div className="oauth-stack">
+          <button
+            type="button"
+            className="btn btn-oauth"
+            onClick={() => handleOAuthPlaceholder("Google")}
+          >
+            <GoogleIcon size={20} />
+            <span>Continue with Google</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-oauth"
+            onClick={() => handleOAuthPlaceholder("Apple")}
+          >
+            <AppleIcon size={20} />
+            <span>Continue with Apple</span>
+          </button>
+        </div>
 
         <p className="auth-alt">
           Already have an account? <Link to="/signin">Login</Link>
