@@ -1,6 +1,7 @@
 /* Profile & Settings tab (Figma Profile 62:79).
  *
- * - Logout revokes auth sessions and disconnects any active BLE ring link.
+ * - Logout revokes auth sessions ONLY; the BLE link and device token stay
+ *   active so emergency alerts from the ring still work even while signed out.
  * - Unpair explicitly revokes the device token and disconnects BLE.
  * - Delete Account calls DELETE /me (real purge of DB rows + events.log).
  */
@@ -93,8 +94,8 @@ export default function Profile() {
     } catch {
       /* already signed out */
     }
-    // Disconnect any active BLE Selfty Ring link and clear auth state cleanly.
-    ble.disconnect();
+    // Clear auth session only; keep BLE & device token active so emergency ring
+    // alerts still work even while signed out (unpair explicitly in About App).
     clearAuth();
     navigate("/signin", { replace: true });
   }
@@ -348,8 +349,8 @@ export default function Profile() {
             <span>Logout</span>
           </button>
           <p className="fine-print">
-            Signing out will disconnect your Selfty Ring and pause ring alerts
-            until you sign back in.
+            Your Selfty Ring stays connected and ready to send emergency alerts
+            even when you're signed out. You can unpair it anytime in About App.
           </p>
         </div>
       )}
