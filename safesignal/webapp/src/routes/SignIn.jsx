@@ -13,12 +13,14 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import AuthModal from "../components/AuthModal";
 import MobileShell from "../components/MobileShell";
 import { AppleIcon, EyeIcon, GoogleIcon } from "../components/Icons";
-import { api, postAuthDestination, saveDeviceToken } from "../api";
+import { api, saveDeviceToken } from "../api";
+import { useApp } from "../context/AppContext";
 import { isValidEmail } from "../utils/authValidation";
 
 export default function SignIn() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { setAuthenticatedUser } = useApp();
   const [email, setEmail] = useState(location.state?.email || "");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -49,9 +51,9 @@ export default function SignIn() {
         body: { email: trimmedEmail, password },
       });
       saveDeviceToken(res.device_token);
-      // Route straight into pre-assessment (/checkin) if today's check-in is open.
-      const dest = await postAuthDestination();
-      navigate(dest === "/dashboard" ? "/home" : dest, { replace: true });
+      setAuthenticatedUser(res.user);
+      // Existing users go to the daily Check-In flow after Login (not Pre-Assessment).
+      navigate("/checkin", { replace: true });
     } catch (err) {
       if (err.code === "invalid_email") {
         setModal({

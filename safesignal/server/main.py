@@ -1,4 +1,4 @@
-"""SafeSignal backend.
+"""Selfty backend.
 
 Crisis path (must never regress):
   POST /trigger  — log, then call + SMS the caller's contacts via Twilio.
@@ -56,7 +56,7 @@ from db import (
     CheckInSession,
     CheckInToken,
     DeviceToken,
-    JournalEntry,
+    PreAssessment,
     SessionLocal,
     TrustedContact,
     User,
@@ -136,15 +136,15 @@ def crisis_resources() -> list[dict]:
 # Spoken on the outbound call. Keep this plain-language, calm, and
 # non-clinical. Any wording change should be a deliberate, reviewed decision.
 VOICE_MESSAGE = (
-    "Hello. This is an automated message from Safe Signal. "
-    "Someone who trusts you pressed their Safe Signal button just now, "
+    "Hello. This is an automated message from Selfty. "
+    "Someone who trusts you pressed their Selfty button just now, "
     "and could use your support. Please reach out to them as soon as you can. "
-    "Repeating: your contact pressed their Safe Signal button and could use "
+    "Repeating: your contact pressed their Selfty button and could use "
     "your support. Please reach out to them soon."
 )
 
 SMS_MESSAGE = (
-    "SafeSignal: your contact pressed their SafeSignal button at {time} "
+    "Selfty: your contact pressed their Selfty button at {time} "
     "and could use your support. Please reach out to them soon.{location}"
 )
 
@@ -458,15 +458,11 @@ class AssessmentPayload(BaseModel):
     q6_past_3_months: Optional[bool] = None
 
 
-class JournalPayload(BaseModel):
-    body: str = Field(default="", max_length=20000)
-
-
 # --------------------------------------------------------------------------
 # App
 # --------------------------------------------------------------------------
 
-app = FastAPI(title="SafeSignal server")
+app = FastAPI(title="Selfty server")
 
 # Cookie auth means credentials cross the origin boundary, so "*" cannot ship.
 # Serve the PWA and this API from the same registrable domain.
@@ -585,6 +581,7 @@ def signup(
         password_hash=auth_mod.hash_password(payload.password),
         display_name=payload.display_name,
         timezone=payload.timezone,
+        pre_assessment_completed=False,
     )
     db.add(user)
     db.flush()
@@ -607,7 +604,13 @@ def signup(
 
     log_event("signup", {"user_id": user.id, "contacts": len(normalized)})
     return {
-        "user": {"id": user.id, "display_name": user.display_name, "email": user.email},
+        "user": {
+            "id": user.id,
+            "display_name": user.display_name,
+            "email": user.email,
+            "timezone": user.timezone,
+            "pre_assessment_completed": bool(user.pre_assessment_completed),
+        },
         "device_token": device_token,
         "contacts_configured": len(normalized),
     }
@@ -646,7 +649,13 @@ def signin(
     device_token = auth_mod.issue_device_token(db, user)
 
     return {
-        "user": {"id": user.id, "display_name": user.display_name, "email": user.email},
+        "user": {
+            "id": user.id,
+            "display_name": user.display_name,
+            "email": user.email,
+            "timezone": user.timezone,
+            "pre_assessment_completed": bool(user.pre_assessment_completed),
+        },
         "device_token": device_token,
     }
 
@@ -677,6 +686,7 @@ def me(user: User = Depends(auth_mod.current_user)):
         "email": user.email,
         "display_name": user.display_name,
         "timezone": user.timezone,
+        "pre_assessment_completed": bool(user.pre_assessment_completed),
     }
 
 
@@ -703,6 +713,7 @@ def update_me(
         "email": user.email,
         "display_name": user.display_name,
         "timezone": user.timezone,
+        "pre_assessment_completed": bool(user.pre_assessment_completed),
     }
 
 
@@ -714,7 +725,7 @@ def delete_me(
 ):
     """Real deletion, not a soft delete — rows are gone, log lines are gone."""
     user_id = user.id
-    db.delete(user)   # cascades to contacts, sessions, assessments, journals
+    db.delete(user)   # cascades to contacts, pre-assessment, sessions, assessments
     db.commit()
     purge_user_from_log(user_id)
     response.delete_cookie(auth_mod.SESSION_COOKIE, path="/")
@@ -884,6 +895,71 @@ def delete_contact(
     return {"status": "deleted"}
 
 
+# ---- Pre-assessment (first-time onboarding after Sign Up) ------------------
+
+@app.get("/pre-assessment")
+def get_pre_assessment(
+    db: Session = Depends(auth_mod.get_db),
+    user: User = Depends(auth_mod.current_user),
+):
+    existing = db.scalar(select(PreAssessment).where(PreAssessment.user_id == user.id))
+    return {
+        "completed": bool(user.pre_assessment_completed),
+        "completed_at": str(existing.completed_at) if existing else None,
+    }
+
+
+@app.post("/pre-assessment")
+def submit_pre_assessment(
+    payload: AssessmentPayload,
+    db: Session = Depends(auth_mod.get_db),
+    user: User = Depends(auth_mod.current_user),
+):
+    existing = db.scalar(select(PreAssessment).where(PreAssessment.user_id == user.id))
+    if existing is not None:
+        if not user.pre_assessment_completed:
+            user.pre_assessment_completed = True
+            db.commit()
+        copy = RESULT_COPY[existing.risk_stage]
+        return {
+            "stage": existing.risk_stage,
+            "headline": copy["headline"],
+            "body": copy["body"],
+            "next_step": copy["next_step"],
+            "offer_reach_button": copy["offer_reach_button"],
+            "resources": crisis_resources(),
+            "pre_assessment_completed": True,
+            "already_completed": True,
+        }
+
+    answers = Answers(**payload.model_dump())
+    stage = risk_stage(answers)
+
+    db.add(
+        PreAssessment(
+            user_id=user.id,
+            answers=payload.model_dump(),
+            risk_stage=stage,
+        )
+    )
+    user.pre_assessment_completed = True
+    db.commit()
+
+    log_event("pre_assessment", {"user_id": user.id, "stage": stage})
+
+    copy = RESULT_COPY[stage]
+    return {
+        "stage": stage,                       # routing only — never shown as text
+        "headline": copy["headline"],
+        "body": copy["body"],
+        "next_step": copy["next_step"],       # "collect_contact" | "professional_help"
+        "offer_reach_button": copy["offer_reach_button"],
+        "resources": crisis_resources(),      # every stage, including "none"
+        "pre_assessment_completed": True,
+        "already_completed": False,
+    }
+
+
 # ---- Check-in --------------------------------------------------------------
 
 @app.get("/checkin/today")
@@ -1025,24 +1101,6 @@ def submit_assessment(
     }
 
 
-@app.post("/sessions/{session_id}/journal")
-def submit_journal(
-    session_id: int,
-    payload: JournalPayload,
-    db: Session = Depends(auth_mod.get_db),
-    user: User = Depends(auth_mod.current_user),
-):
-    session = _owned_session(db, user, session_id)
-    row = db.scalar(select(JournalEntry).where(JournalEntry.session_id == session.id))
-    if row is None:
-        row = JournalEntry(session_id=session.id, body=payload.body)
-        db.add(row)
-    else:
-        row.body = payload.body    # editable after the fact
-    db.commit()
-    return {"status": "saved", "updated_at": str(row.updated_at)}
-
-
 @app.get("/sessions/{session_id}")
 def get_session(
     session_id: int,
@@ -1051,13 +1109,23 @@ def get_session(
 ):
     session = _owned_session(db, user, session_id)
     a = db.scalar(select(Assessment).where(Assessment.session_id == session.id))
-    j = db.scalar(select(JournalEntry).where(JournalEntry.session_id == session.id))
+    result = None
+    if a is not None:
+        copy = RESULT_COPY[a.risk_stage]
+        result = {
+            "stage": a.risk_stage,
+            "headline": copy["headline"],
+            "body": copy["body"],
+            "next_step": copy["next_step"],
+            "offer_reach_button": copy["offer_reach_button"],
+            "resources": crisis_resources(),
+        }
     return {
         "id": session.id,
         "local_date": str(session.local_date),
         "completed": session.completed_at is not None,
         "has_assessment": a is not None,
-        "journal": j.body if j else "",
+        "result": result,
     }
 
 
@@ -1078,23 +1146,16 @@ def dashboard(
         .limit(14)
     ).all()
 
-    sessions = []
-    for s in recent:
-        j = db.scalar(select(JournalEntry).where(JournalEntry.session_id == s.id))
-        sessions.append(
-            {
-                "id": s.id,
-                "local_date": str(s.local_date),
-                "journal": j.body if j else "",
-            }
-        )
+    sessions = [{"id": s.id, "local_date": str(s.local_date)} for s in recent]
 
     # No streaks, no "you missed 3 days". A missed day is not a failure state.
     return {
         "user": {
+            "id": user.id,
             "display_name": user.display_name,
             "email": user.email,
             "timezone": user.timezone,
+            "pre_assessment_completed": bool(user.pre_assessment_completed),
         },
         "today": {
             "local_date": str(today),

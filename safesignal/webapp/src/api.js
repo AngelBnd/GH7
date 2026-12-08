@@ -61,14 +61,3 @@ export function saveDeviceToken(token) {
 export function getDeviceToken() {
   return localStorage.getItem(DEVICE_TOKEN_KEY);
 }
-
-/** Where to send someone after sign-in: straight into today's check-in if it's
- *  still open, otherwise the home screen. */
-export async function postAuthDestination() {
-  try {
-    const today = await api("/checkin/today");
-    return today.status === "available" ? "/checkin" : "/home";
-  } catch {
-    return "/home";
-  }
-}

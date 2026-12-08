@@ -34,7 +34,7 @@ function firstInitial(name) {
 
 export default function Home() {
   const navigate = useNavigate();
-  const { alert, ble, openPairModal } = useApp();
+  const { alert, ble, openPairModal, clearAuth } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const [dash, setDash] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
@@ -53,6 +53,7 @@ export default function Home() {
       .catch((err) => {
         if (!active) return;
         if (err.status === 401) {
+          clearAuth();
           navigate("/signin", { replace: true });
         } else {
           setAuthChecked(true);
@@ -61,7 +62,7 @@ export default function Home() {
     return () => {
       active = false;
     };
-  }, [navigate]);
+  }, [navigate, clearAuth]);
 
   // Arrived from the check-in result's "reach my contacts" button.
   const reach = searchParams.get("reach") === "1";

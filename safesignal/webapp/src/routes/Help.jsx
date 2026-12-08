@@ -11,7 +11,7 @@ import { api } from "../api";
 const FALLBACK = {
   headline: "Support beyond this app",
   body:
-    "SafeSignal can offer grounding and reach a friend, but it isn't a " +
+    "Selfty can offer grounding and reach a friend, but it isn't a " +
     "substitute for someone trained to help. If things feel like more than " +
     "you can carry, please talk to a professional today.",
 };

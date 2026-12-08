@@ -452,8 +452,7 @@ textarea {
 }
 
 .selfty-input,
-.selfty-select,
-.selfty-textarea {
+.selfty-select {
   width: 100%;
   border: none;
   background: transparent;
@@ -463,22 +462,8 @@ textarea {
   outline: none;
 }
 
-.selfty-input::placeholder,
-.selfty-textarea::placeholder {
+.selfty-input::placeholder {
   color: var(--ink-muted);
-}
-
-.selfty-textarea {
-  background: var(--surface-input);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-input);
-  resize: vertical;
-  min-height: 150px;
-  line-height: 1.6;
-}
-
-.selfty-textarea:focus {
-  outline: 2px solid var(--primary);
 }
 
 .selfty-eye-btn {
@@ -564,6 +549,62 @@ textarea {
 
 .welcome-continue-btn:hover {
   background: #ffffff;
+}
+
+/* ==== Pre-Assessment (Figma 32:412) & Check In Intro (Figma 242:1568) ==== */
+.preassess-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 104px 16px 104px;
+  text-align: center;
+}
+
+.preassess-eyebrow {
+  font-family: var(--font-sans);
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 1.3;
+  margin: 0;
+  color: #000000;
+}
+
+.preassess-hero {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.3;
+  max-width: 321px;
+  margin: 0;
+  color: #000000;
+}
+
+.preassess-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.preassess-start-btn {
+  width: 246px;
+  max-width: 100%;
+  height: 48px;
+  min-height: 48px;
+  border-radius: 12.3px;
+  background: #288fff;
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 700;
+  box-shadow: 0 6px 16px rgba(40, 143, 255, 0.28);
+}
+
+.preassess-start-btn:hover:not(:disabled) {
+  background: var(--primary-hover);
 }
 
 /* ==== Auth Screens (Figma Login 24:81 / Sign Up 24:346) ==== */
@@ -1993,56 +2034,6 @@ textarea {
   background: #f9dbdb;
 }
 
-/* ==== Activities Hub (Figma 62:60) ==== */
-.activity-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.activity-card {
-  position: relative;
-  border-radius: var(--radius-card);
-  padding: 26px 20px;
-  text-align: center;
-  border: none;
-  width: 100%;
-  cursor: pointer;
-  box-shadow: var(--shadow-card);
-  overflow: hidden;
-  transition: transform 140ms ease;
-}
-
-.activity-card:hover {
-  transform: translateY(-2px);
-}
-
-.activity-card-breathing {
-  background: linear-gradient(135deg, #f5f2e4 0%, #d8e9fa 100%);
-}
-
-.activity-card-rhythm {
-  background: linear-gradient(135deg, #ffffff 0%, #d5e8f9 100%);
-}
-
-.activity-card-grounding {
-  background: linear-gradient(135deg, #ffffff 0%, #e5f0fa 100%);
-}
-
-.activity-card-title {
-  font-family: var(--font-display);
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--ink);
-  margin: 0 0 4px;
-}
-
-.activity-card-desc {
-  font-size: 13px;
-  color: var(--ink-soft);
-  margin: 0;
-}
-
 /* ==== Grounding Overlay (Figma Sky-Blue Aesthetic + Safety Rules) ==== */
 .overlay {
   position: fixed;
@@ -2150,36 +2141,6 @@ textarea {
 .overlay.calmed .breathing-circle {
   animation: none;
   transform: scale(0.85);
-}
-
-/* Gentle Rhythm Focus Orb (Calm, Non-Flashing) */
-.rhythm-orb {
-  width: 170px;
-  height: 170px;
-  margin: 22px auto;
-  border-radius: 50%;
-  border: none;
-  cursor: pointer;
-  background: radial-gradient(circle,
-      rgba(255, 255, 255, 0.96) 0%,
-      rgba(255, 255, 255, 0.72) 52%,
-      rgba(255, 255, 255, 0) 75%);
-  transition: transform 350ms ease, background 350ms ease;
-}
-
-.rhythm-orb.cue {
-  background: radial-gradient(circle,
-      rgba(255, 255, 255, 0.95) 0%,
-      rgba(218, 92, 92, 0.82) 52%,
-      rgba(218, 92, 92, 0) 76%);
-  transform: scale(1.06);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .rhythm-orb {
-    transition: none;
-    transform: none !important;
-  }
 }
 
 /* 3-3-3 Grounding Sequence (Figma Grounding 1-12 + Typing Equal to Speech) */

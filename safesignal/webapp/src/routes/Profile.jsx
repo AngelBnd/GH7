@@ -27,7 +27,7 @@ const ZONES = [
 
 export default function Profile() {
   const navigate = useNavigate();
-  const { ble, prefs, updatePrefs } = useApp();
+  const { ble, prefs, updatePrefs, setAuthenticatedUser, clearAuth } = useApp();
 
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -71,6 +71,7 @@ export default function Profile() {
         body: { display_name: nameInput.trim(), timezone: tzInput },
       });
       setUser(updated);
+      setAuthenticatedUser(updated);
       setEditing(false);
       setStatusMsg("Profile updated.");
     } catch (err) {
@@ -86,7 +87,9 @@ export default function Profile() {
     } catch {
       /* already signed out */
     }
-    // Device token intentionally survives — the panic button must keep working.
+    // Clear auth state cleanly so guest routes (/, /signin, /signup) unlock.
+    // Device token intentionally survives so the physical panic button keeps working.
+    clearAuth();
     navigate("/signin", { replace: true });
   }
 
@@ -110,7 +113,8 @@ export default function Profile() {
       await api("/me", { method: "DELETE" });
       localStorage.removeItem(DEVICE_TOKEN_KEY);
       ble.disconnect();
-      navigate("/welcome", { replace: true });
+      clearAuth();
+      navigate("/", { replace: true });
     } catch (err) {
       setError(err.message || "Couldn't delete account.");
       setBusy(false);
@@ -219,11 +223,6 @@ export default function Profile() {
           <ChevronRightIcon size={18} />
         </Link>
 
-        <Link to="/activities" className="profile-menu-row">
-          <span>Calming Activities</span>
-          <ChevronRightIcon size={18} />
-        </Link>
-
         <button
           type="button"
           className="profile-menu-row"
@@ -268,7 +267,7 @@ export default function Profile() {
           <p>
             Selfty pairs a physical BLE button with instant, offline-first
             grounding and a fast path to human support. Grounding answers never
-            leave your device, and your journals are never analyzed.
+            leave your device.
           </p>
           <p>
             Web Bluetooth pairing requires Chrome or Edge on desktop or Android.
@@ -295,7 +294,7 @@ export default function Profile() {
               <div className="notice-banner" style={{ textAlign: "left" }}>
                 <p style={{ margin: "0 0 8px", color: "#cd0000", fontWeight: 600 }}>
                   This permanently deletes your account, contacts, assessments,
-                  journals, and audit log lines.
+                  and audit log lines.
                 </p>
                 <div className="stack">
                   <button

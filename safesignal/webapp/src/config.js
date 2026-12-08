@@ -1,4 +1,4 @@
-/* SafeSignal client config. */
+/* Selfty client config. */
 
 // Point at the deployed backend. Cookie auth means this must be an origin
 // listed in the server's ALLOWED_ORIGINS.

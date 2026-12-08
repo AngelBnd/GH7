@@ -138,7 +138,7 @@ def applicable_questions(q2_answer: bool) -> list[str]:
 #
 # `next_step` drives the post-assessment branch:
 #   "collect_contact"    -> none/low/moderate: offer to set up a trusted contact
-#   "professional_help"  -> high: say plainly that SafeSignal isn't built to
+#   "professional_help"  -> high: say plainly that Selfty isn't built to
 #                           hold this, point at professional care and a hospital
 #
 # SAFETY NOTE on the "high" branch. Being honest about the app's limits is the
@@ -160,7 +160,7 @@ RESULT_COPY = {
     "high": {
         "headline": "Thank you for telling us.",
         "body": (
-            "What you've described is more than SafeSignal is built to hold. "
+            "What you've described is more than Selfty is built to hold. "
             "This app can offer grounding and reach a friend, but it isn't a "
             "substitute for someone trained to help — and that's what you "
             "deserve right now. Please talk to a professional today. If you "

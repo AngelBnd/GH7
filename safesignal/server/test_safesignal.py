@@ -490,8 +490,11 @@ def test_high_copy_admits_the_limit_without_naming_a_stage(client):
         json={"q1": True, "q2": True, "q3": True, "q4": True, "q5": True, "q6": False},
     ).json()
     visible = (r["headline"] + " " + r["body"]).lower()
-    # Says plainly that the app isn't the right tool...
-    assert "isn't a substitute" in visible or "more than safesignal" in visible
+    # Says plainly that the app isn't the right tool (using Selfty branding)...
+    assert "more than selfty is built to hold" in visible
+    assert "isn't a substitute" in visible
+    assert "safesignal" not in visible
+    assert "safe signal" not in visible
     # ...without ever labelling the person.
     for banned in ("high risk", "score", "level", "stage"):
         assert banned not in visible
@@ -515,14 +518,6 @@ def test_assessment_is_once_per_session(client):
     assert client.post(f"/sessions/{sid}/assessment", json=payload).status_code == 409
 
 
-def test_journal_saves_and_edits(client):
-    signup(client)
-    sid = start_session(client)
-    client.post(f"/sessions/{sid}/journal", json={"body": "first"})
-    client.post(f"/sessions/{sid}/journal", json={"body": "second"})
-    assert client.get(f"/sessions/{sid}").json()["journal"] == "second"
-
-
 def test_user_a_gets_404_not_403_on_user_b_session(client):
     """An IDOR here leaks someone's suicidality assessment. 403 would confirm
     the session exists; 404 must not."""
@@ -533,7 +528,6 @@ def test_user_a_gets_404_not_403_on_user_b_session(client):
 
     signup(client, email="a@example.com")
     assert client.get(f"/sessions/{sid_b}").status_code == 404
-    assert client.post(f"/sessions/{sid_b}/journal", json={"body": "x"}).status_code == 404
     assert (
         client.post(
             f"/sessions/{sid_b}/assessment", json={"q1": False, "q2": False, "q6": False}
@@ -620,25 +614,20 @@ def test_health(client):
 
 def test_delete_me_purges_everything(client):
     signup(client, contacts=[{"label": "Sister", "phone": "08123456789"}])
+    client.post("/pre-assessment", json={"q1": False, "q2": False, "q6": False})
     sid = start_session(client)
     client.post(f"/sessions/{sid}/assessment", json={"q1": True, "q2": False, "q6": False})
-    client.post(f"/sessions/{sid}/journal", json={"body": "private"})
 
     assert client.delete("/me").status_code == 200
 
-    from db import Assessment, JournalEntry, TrustedContact, User
+    from db import Assessment, PreAssessment, TrustedContact, User
 
     with SessionLocal() as db:
         assert db.query(User).count() == 0
         assert db.query(TrustedContact).count() == 0
+        assert db.query(PreAssessment).count() == 0
         assert db.query(CheckInSession).count() == 0
         assert db.query(Assessment).count() == 0
-        assert db.query(JournalEntry).count() == 0
-
-    # ...and the audit log no longer names them.
-    log = main.EVENTS_LOG
-    if log.exists():
-        assert "private" not in log.read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -715,4 +704,58 @@ def test_profile_update_and_timezone_validation(client):
 
     bad = client.patch("/me", json={"timezone": "Mars/Olympus"})
     assert bad.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# Pre-assessment onboarding & Selfty branding
+# ---------------------------------------------------------------------------
+
+def test_pre_assessment_onboarding_separate_from_daily_checkin(client):
+    res = signup(client, email="onboard@example.com")
+    assert res.status_code == 200
+    assert res.json()["user"]["pre_assessment_completed"] is False
+    assert client.get("/me").json()["pre_assessment_completed"] is False
+    assert client.get("/pre-assessment").json()["completed"] is False
+
+    # Completing pre-assessment marks the account onboarded and returns calm copy.
+    sub = client.post(
+        "/pre-assessment",
+        json={"q1": False, "q2": False, "q6": False},
+    )
+    assert sub.status_code == 200
+    body = sub.json()
+    assert body["stage"] == "none"
+    assert body["pre_assessment_completed"] is True
+    assert body["already_completed"] is False
+    assert body["resources"][0]["tel"] == "119"
+
+    # Re-submitting is idempotent.
+    again = client.post(
+        "/pre-assessment",
+        json={"q1": False, "q2": False, "q6": False},
+    )
+    assert again.status_code == 200
+    assert again.json()["already_completed"] is True
+
+    # /me and /dashboard reflect completion, AND daily /checkin/today is still available.
+    assert client.get("/me").json()["pre_assessment_completed"] is True
+    assert client.get("/dashboard").json()["user"]["pre_assessment_completed"] is True
+    assert client.get("/checkin/today").json()["status"] == "available"
+
+
+def test_user_facing_server_copy_uses_selfty_branding():
+    from assessment import RESULT_COPY
+
+    for stage, entry in RESULT_COPY.items():
+        combined = f"{entry['headline']} {entry['body']}".lower()
+        assert "safesignal" not in combined, f"Found SafeSignal in RESULT_COPY[{stage}]"
+        assert "safe signal" not in combined, f"Found Safe Signal in RESULT_COPY[{stage}]"
+    assert "selfty" in RESULT_COPY["high"]["body"].lower()
+    assert "safesignal" not in main.VOICE_MESSAGE.lower()
+    assert "safe signal" not in main.VOICE_MESSAGE.lower()
+    assert "safesignal" not in main.SMS_MESSAGE.lower()
+    assert "safe signal" not in main.SMS_MESSAGE.lower()
+    assert "selfty" in main.VOICE_MESSAGE.lower()
+    assert "selfty" in main.SMS_MESSAGE.lower()
+
 

@@ -16,6 +16,7 @@ import AuthModal from "../components/AuthModal";
 import MobileShell from "../components/MobileShell";
 import { AppleIcon, EyeIcon, GoogleIcon } from "../components/Icons";
 import { api, saveDeviceToken } from "../api";
+import { useApp } from "../context/AppContext";
 import { evaluatePassword, isValidEmail } from "../utils/authValidation";
 
 function detectTimezone() {
@@ -59,6 +60,7 @@ function RuleCheckIcon() {
 export default function SignUp() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { setAuthenticatedUser } = useApp();
   const [form, setForm] = useState({
     email: location.state?.email || "",
     password: "",
@@ -127,8 +129,9 @@ export default function SignUp() {
         },
       });
       saveDeviceToken(res.device_token);
-      // New account: proceed straight into pre-assessment (/checkin).
-      navigate("/checkin", { replace: true });
+      setAuthenticatedUser(res.user);
+      // New account: proceed straight into first-time Pre-Assessment (Figma 32:412).
+      navigate("/pre-assessment", { replace: true });
     } catch (err) {
       if (err.status === 409 || err.code === "email_already_registered") {
         setModal({
