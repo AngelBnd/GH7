@@ -1,18 +1,22 @@
-/* Sign Up screen — aligned with Figma Sign Up (node 24:346).
+/* Sign Up screen — aligned with Figma Sign Up (node 24:346 / 201:91).
  *
- * Timezone is auto-detected silently from the browser behind the scenes (with
- * Asia/Jakarta fallback) so daily check-in midnight rollovers work without
- * asking the user to pick a timezone. Display name is derived cleanly from the
- * email local-part and can be edited anytime in Profile.
- *
- * OAuth buttons (Google / Apple) match the Figma UI and are not connected yet.
+ * - Timezone is auto-detected silently behind the scenes (Asia/Jakarta fallback).
+ * - Live password criteria checklist beneath Password (>= 8 chars, >= 1 number,
+ *   >= 1 symbol).
+ * - Submit button stays disabled until required fields are filled and all
+ *   password rules are satisfied.
+ * - Errors surface in a Selfty-styled pop-up modal (AuthModal), including a
+ *   direct CTA to /signin when the e-mail is already registered.
+ * - OAuth buttons (Google / Apple) remain UI placeholders (not connected yet).
  */
 
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import AuthModal from "../components/AuthModal";
 import MobileShell from "../components/MobileShell";
 import { AppleIcon, EyeIcon, GoogleIcon } from "../components/Icons";
 import { api, saveDeviceToken } from "../api";
+import { evaluatePassword, isValidEmail } from "../utils/authValidation";
 
 function detectTimezone() {
   try {
@@ -38,35 +42,76 @@ function displayNameFromEmail(email) {
     .slice(0, 80);
 }
 
+function RuleCheckIcon() {
+  return (
+    <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+      <path
+        d="M2.2 6.3 4.8 8.9 9.8 3.3"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export default function SignUp() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [form, setForm] = useState({
-    email: "",
+    email: location.state?.email || "",
     password: "",
     confirm_password: "",
   });
   const [showPw, setShowPw] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-  const [error, setError] = useState(null);
-  const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [modal, setModal] = useState(null);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
+  const pwRules = evaluatePassword(form.password);
+  const canSubmit =
+    form.email.trim().length > 0 &&
+    form.password.length > 0 &&
+    form.confirm_password.length > 0 &&
+    pwRules.allMet;
+
   async function onSubmit(e) {
     e.preventDefault();
-    setError(null);
-    setNotice(null);
+    if (!canSubmit || busy) return;
 
-    const email = form.email.trim();
-    if (!email) {
-      return setError("Please enter your e-mail.");
+    const trimmedEmail = form.email.trim();
+    if (!isValidEmail(trimmedEmail)) {
+      setModal({
+        tone: "error",
+        title: "Invalid E-mail",
+        message: "Please enter a valid e-mail address.",
+        closeLabel: "Close",
+      });
+      return;
     }
-    if (form.password.length < 8) {
-      return setError("Password needs to be at least 8 characters.");
+
+    if (!pwRules.allMet) {
+      setModal({
+        tone: "error",
+        title: "Weak Password",
+        message:
+          "Password must be at least 8 characters and include at least 1 number and 1 symbol.",
+        closeLabel: "Close",
+      });
+      return;
     }
+
     if (form.password !== form.confirm_password) {
-      return setError("Passwords do not match.");
+      setModal({
+        tone: "error",
+        title: "Passwords Do Not Match",
+        message: "The passwords you entered do not match. Please re-type and try again.",
+        closeLabel: "Close",
+      });
+      return;
     }
 
     setBusy(true);
@@ -74,30 +119,80 @@ export default function SignUp() {
       const res = await api("/auth/signup", {
         method: "POST",
         body: {
-          display_name: displayNameFromEmail(email),
-          email,
+          display_name: displayNameFromEmail(trimmedEmail),
+          email: trimmedEmail,
           password: form.password,
           timezone: detectTimezone(),
           contacts: [],
         },
       });
-      // Store the device token so the physical button keeps working even offline.
       saveDeviceToken(res.device_token);
       // New account: proceed straight into pre-assessment (/checkin).
       navigate("/checkin", { replace: true });
     } catch (err) {
-      setError(
-        err.status === 409
-          ? "That email is already registered. Try logging in."
-          : err.message || "Couldn't create your account. Please try again."
-      );
+      if (err.status === 409 || err.code === "email_already_registered") {
+        setModal({
+          tone: "error",
+          title: "Account Already Registered",
+          message:
+            "This e-mail is already registered with Selfty. Please log in to continue.",
+          primaryLabel: "Go to Login",
+          onPrimary: () => {
+            setModal(null);
+            navigate("/signin", { state: { email: trimmedEmail } });
+          },
+          closeLabel: "Close",
+        });
+      } else if (err.code === "invalid_email") {
+        setModal({
+          tone: "error",
+          title: "Invalid E-mail",
+          message: "Please enter a valid e-mail address.",
+          closeLabel: "Close",
+        });
+      } else if (err.code === "weak_password") {
+        setModal({
+          tone: "error",
+          title: "Weak Password",
+          message:
+            err.message ||
+            "Password must be at least 8 characters and include at least 1 number and 1 symbol.",
+          closeLabel: "Close",
+        });
+      } else if (err.status === 429) {
+        setModal({
+          tone: "error",
+          title: "Too Many Attempts",
+          message: "Please wait a moment before trying to sign up again.",
+          closeLabel: "Close",
+        });
+      } else if (err.code === "network_error" || err.status === 0) {
+        setModal({
+          tone: "error",
+          title: "Connection Problem",
+          message:
+            "Unable to reach the server right now. Please check your connection and try again.",
+          closeLabel: "Close",
+        });
+      } else {
+        setModal({
+          tone: "error",
+          title: "Unable to Sign Up",
+          message: err.message || "Couldn't create your account. Please try again.",
+          closeLabel: "Close",
+        });
+      }
       setBusy(false);
     }
   }
 
   function handleOAuthPlaceholder(provider) {
-    setError(null);
-    setNotice(`${provider} sign-up is not connected yet. Please sign up with e-mail and password.`);
+    setModal({
+      tone: "info",
+      title: `${provider} Sign-Up Unavailable`,
+      message: `${provider} sign-up is not connected yet. Please sign up with your e-mail and password.`,
+      closeLabel: "Got it",
+    });
   }
 
   return (
@@ -129,7 +224,6 @@ export default function SignUp() {
                 type={showPw ? "text" : "password"}
                 autoComplete="new-password"
                 placeholder="Enter your password"
-                minLength={8}
                 value={form.password}
                 onChange={set("password")}
                 required
@@ -143,6 +237,26 @@ export default function SignUp() {
                 <EyeIcon off={!showPw} size={22} />
               </button>
             </div>
+            <ul className="pw-rules" aria-label="Password requirements">
+              <li className={`pw-rule${pwRules.minLength ? " met" : ""}`}>
+                <span className="pw-rule-dot" aria-hidden="true">
+                  <RuleCheckIcon />
+                </span>
+                <span>At least 8 characters</span>
+              </li>
+              <li className={`pw-rule${pwRules.hasNumber ? " met" : ""}`}>
+                <span className="pw-rule-dot" aria-hidden="true">
+                  <RuleCheckIcon />
+                </span>
+                <span>At least 1 number</span>
+              </li>
+              <li className={`pw-rule${pwRules.hasSymbol ? " met" : ""}`}>
+                <span className="pw-rule-dot" aria-hidden="true">
+                  <RuleCheckIcon />
+                </span>
+                <span>At least 1 symbol (e.g. !@#$%^&amp;*)</span>
+              </li>
+            </ul>
           </label>
 
           <label className="login-field">
@@ -153,7 +267,6 @@ export default function SignUp() {
                 type={showConfirm ? "text" : "password"}
                 autoComplete="new-password"
                 placeholder="Re-type your password"
-                minLength={8}
                 value={form.confirm_password}
                 onChange={set("confirm_password")}
                 required
@@ -169,21 +282,10 @@ export default function SignUp() {
             </div>
           </label>
 
-          {error && (
-            <p className="error-banner" role="alert">
-              {error}
-            </p>
-          )}
-          {notice && (
-            <p className="hint-banner" role="status">
-              {notice}
-            </p>
-          )}
-
           <button
             type="submit"
             className="btn btn-primary login-submit-btn"
-            disabled={busy}
+            disabled={busy || !canSubmit}
           >
             {busy ? "Creating…" : "Sign Up"}
           </button>
@@ -214,6 +316,17 @@ export default function SignUp() {
           Already have an account? <Link to="/signin">Login</Link>
         </p>
       </div>
+
+      <AuthModal
+        open={Boolean(modal)}
+        tone={modal?.tone}
+        title={modal?.title}
+        message={modal?.message}
+        primaryLabel={modal?.primaryLabel}
+        onPrimary={modal?.onPrimary}
+        closeLabel={modal?.closeLabel || "Close"}
+        onClose={() => setModal(null)}
+      />
     </MobileShell>
   );
 }

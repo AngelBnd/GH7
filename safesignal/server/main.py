@@ -29,9 +29,11 @@ from datetime import datetime, timezone
 UTC = timezone.utc
 
 from dotenv import load_dotenv
+from email_validator import EmailNotValidError, validate_email
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, EmailStr, Field
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -419,15 +421,15 @@ class ProfileUpdatePayload(BaseModel):
 
 
 class SignupPayload(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=8, max_length=200)
+    email: str
+    password: str
     display_name: str = Field(min_length=1, max_length=80)
     timezone: str = "Asia/Jakarta"
     contacts: list[ContactIn] = []   # skippable — see /auth/signup
 
 
 class SigninPayload(BaseModel):
-    email: EmailStr
+    email: str
     password: str
 
 
@@ -510,6 +512,35 @@ def _set_session_cookie(response: Response, token: str) -> None:
 
 # ---- Auth -----------------------------------------------------------------
 
+def _auth_error(status_code: int, code: str, detail: str) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content={"code": code, "detail": detail})
+
+
+def _validate_and_normalize_email(raw: str) -> Optional[str]:
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return None
+    try:
+        return validate_email(cleaned, check_deliverability=False).normalized.lower()
+    except EmailNotValidError:
+        return None
+
+
+def _validate_password_rules(password: str) -> Optional[str]:
+    if (
+        not password
+        or len(password) < 8
+        or len(password) > 200
+        or not any(ch.isdigit() for ch in password)
+        or not any(not ch.isalnum() and not ch.isspace() for ch in password)
+    ):
+        return (
+            "Password must be at least 8 characters and include at least "
+            "1 number and 1 symbol."
+        )
+    return None
+
+
 @app.post("/auth/signup")
 def signup(
     payload: SignupPayload,
@@ -517,11 +548,22 @@ def signup(
     response: Response,
     db: Session = Depends(auth_mod.get_db),
 ):
-    auth_mod.rate_limit_auth(request, payload.email)
+    email = _validate_and_normalize_email(payload.email)
+    if not email:
+        return _auth_error(422, "invalid_email", "Please enter a valid e-mail address.")
 
-    email = payload.email.lower()
+    auth_mod.rate_limit_auth(request, email)
+
+    pw_err = _validate_password_rules(payload.password)
+    if pw_err:
+        return _auth_error(422, "weak_password", pw_err)
+
     if db.scalar(select(User).where(User.email == email)):
-        raise HTTPException(status_code=409, detail="That email is already registered.")
+        return _auth_error(
+            409,
+            "email_already_registered",
+            "This e-mail is already registered. Please log in instead.",
+        )
 
     try:
         ZoneInfo(payload.timezone)
@@ -578,14 +620,26 @@ def signin(
     response: Response,
     db: Session = Depends(auth_mod.get_db),
 ):
-    auth_mod.rate_limit_auth(request, payload.email)
+    email = _validate_and_normalize_email(payload.email)
+    if not email:
+        return _auth_error(422, "invalid_email", "Please enter a valid e-mail address.")
 
-    user = db.scalar(select(User).where(User.email == payload.email.lower()))
+    auth_mod.rate_limit_auth(request, email)
+
+    user = db.scalar(select(User).where(User.email == email))
     if user is None or user.deleted_at is not None:
-        auth_mod.dummy_verify()   # equalize timing; don't leak account existence
-        raise HTTPException(status_code=401, detail="Email or password is incorrect.")
+        auth_mod.dummy_verify()
+        return _auth_error(
+            401,
+            "account_not_registered",
+            "No account is registered with this e-mail address.",
+        )
     if not auth_mod.verify_password(user.password_hash, payload.password):
-        raise HTTPException(status_code=401, detail="Email or password is incorrect.")
+        return _auth_error(
+            401,
+            "incorrect_password",
+            "The password you entered is incorrect. Please try again.",
+        )
 
     token = auth_mod.issue_auth_session(db, user)   # fresh token on every sign-in
     _set_session_cookie(response, token)

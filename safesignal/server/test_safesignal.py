@@ -49,12 +49,12 @@ def client():
         yield c
 
 
-def signup(client, email="a@example.com", contacts=None, tz="Asia/Jakarta"):
+def signup(client, email="a@example.com", contacts=None, tz="Asia/Jakarta", password="CorrectHorse1!"):
     return client.post(
         "/auth/signup",
         json={
             "email": email,
-            "password": "correct horse battery",
+            "password": password,
             "display_name": "Ana",
             "timezone": tz,
             "contacts": contacts if contacts is not None else [],
@@ -148,7 +148,7 @@ def test_signup_signin_dashboard_roundtrip(client):
 
     r = client.post(
         "/auth/signin",
-        json={"email": "a@example.com", "password": "correct horse battery"},
+        json={"email": "a@example.com", "password": "CorrectHorse1!"},
     )
     assert r.status_code == 200
 
@@ -160,16 +160,47 @@ def test_signup_signin_dashboard_roundtrip(client):
     assert body["resources"]        # resources always present
 
 
-def test_signin_does_not_reveal_whether_email_exists(client):
+def test_signin_returns_specific_error_codes(client):
     signup(client, email="real@example.com")
+
+    bad_email = client.post(
+        "/auth/signin", json={"email": "not-an-email", "password": "CorrectHorse1!"}
+    )
+    assert bad_email.status_code == 422
+    assert bad_email.json()["code"] == "invalid_email"
+
     unknown = client.post(
-        "/auth/signin", json={"email": "nobody@example.com", "password": "whatever12"}
+        "/auth/signin", json={"email": "nobody@example.com", "password": "CorrectHorse1!"}
     )
+    assert unknown.status_code == 401
+    assert unknown.json()["code"] == "account_not_registered"
+
     wrong_pw = client.post(
-        "/auth/signin", json={"email": "real@example.com", "password": "wrongpass12"}
+        "/auth/signin", json={"email": "real@example.com", "password": "WrongPassword1!"}
     )
-    assert unknown.status_code == wrong_pw.status_code == 401
-    assert unknown.json()["detail"] == wrong_pw.json()["detail"]
+    assert wrong_pw.status_code == 401
+    assert wrong_pw.json()["code"] == "incorrect_password"
+
+
+@pytest.mark.parametrize(
+    "weak_pw",
+    [
+        "Ab1!",             # fewer than 8 characters
+        "AllLetters!",      # missing a number
+        "NoSymbol1234",     # missing a symbol
+        "onlyletters",      # missing both number and symbol
+    ],
+)
+def test_signup_rejects_weak_passwords(client, weak_pw):
+    r = signup(client, email="weak@example.com", password=weak_pw)
+    assert r.status_code == 422
+    assert r.json()["code"] == "weak_password"
+
+
+def test_signup_rejects_invalid_email_with_specific_code(client):
+    r = signup(client, email="bad-email")
+    assert r.status_code == 422
+    assert r.json()["code"] == "invalid_email"
 
 
 def test_dashboard_requires_auth(client):
@@ -187,14 +218,17 @@ def test_signup_with_bad_contact_creates_no_account(client):
     assert r.status_code == 422
     # The half-made account must not exist.
     r = client.post(
-        "/auth/signin", json={"email": "a@example.com", "password": "correct horse battery"}
+        "/auth/signin", json={"email": "a@example.com", "password": "CorrectHorse1!"}
     )
     assert r.status_code == 401
+    assert r.json()["code"] == "account_not_registered"
 
 
 def test_duplicate_email_rejected(client):
     signup(client)
-    assert signup(client).status_code == 409
+    dup = signup(client)
+    assert dup.status_code == 409
+    assert dup.json()["code"] == "email_already_registered"
 
 
 def test_signout_revokes_session(client):
