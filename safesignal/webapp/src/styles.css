@@ -2022,6 +2022,44 @@ textarea {
   color: var(--ink-soft);
 }
 
+.toggle-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #cdd9e6;
+  transition: background-color 180ms ease;
+  flex-shrink: 0;
+}
+
+.toggle-switch.on {
+  background: var(--primary);
+}
+
+.toggle-switch-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 30, 70, 0.22);
+  transform: translateX(0);
+  transition: transform 180ms ease;
+}
+
+.toggle-switch.on .toggle-switch-thumb {
+  transform: translateX(18px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toggle-switch,
+  .toggle-switch-thumb {
+    transition: none;
+  }
+}
+
 .profile-logout-pill {
   display: inline-flex;
   align-items: center;

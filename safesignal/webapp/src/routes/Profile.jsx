@@ -241,13 +241,18 @@ export default function Profile() {
 
         <button
           type="button"
+          role="switch"
+          aria-checked={prefs.soundEffects}
+          aria-label="Sound Effects"
           className="profile-menu-row"
           onClick={() => updatePrefs({ soundEffects: !prefs.soundEffects })}
         >
           <span>Sound Effects</span>
-          <span className="profile-menu-right">
-            <span>{prefs.soundEffects ? "On" : "Off"}</span>
-            <ChevronRightIcon size={18} />
+          <span
+            className={`toggle-switch${prefs.soundEffects ? " on" : ""}`}
+            aria-hidden="true"
+          >
+            <span className="toggle-switch-thumb" />
           </span>
         </button>
 
