@@ -1,25 +1,17 @@
 /* The 3-3-3 grounding sequence: three things you can see, hear, then feel.
  *
- * Answers can be spoken (Web Speech API) or typed. Both are first-class —
- * speech needs a network round-trip to the browser vendor and doesn't exist in
- * every browser, so typing is what always works. See useSpeechInput.js.
- *
- * THE ANSWERS ARE NEVER JUDGED. Grounding works by directing attention, not by
- * being graded. There is no "wrong" thing to see. So:
- *   * Nothing here validates *what* the user wrote. We count filled boxes, and
- *     that's all we could honestly check anyway — semantic validation would
- *     mean telling someone mid-crisis that what they noticed doesn't count.
- *   * "Let's try again" only ever means the microphone didn't catch anything.
- *     It is never about the content of an answer.
- *   * The user is NEVER trapped. Every step can be skipped, at any point,
- *     without filling anything in. A grounding exercise that won't let you
- *     leave is the opposite of grounding.
- *
- * Answers live in component state and are never sent anywhere or persisted.
+ * Visuals aligned with Figma (Grounding 1-12 & Finish), while strictly preserving
+ * every non-negotiable safety guarantee:
+ *   - Answers are NEVER judged (no "does not seem quite right").
+ *   - "Let's try again" ONLY ever means the microphone didn't catch audio.
+ *   - Typing is always equal to speech (speech requires network & isn't in Firefox).
+ *   - The user is NEVER trapped (every step can be skipped at any moment).
+ *   - Answers live purely in component state and are never persisted or sent.
  */
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useSpeechInput } from "../hooks/useSpeechInput";
+import { MicIcon, WaveIcon } from "./Icons";
 
 const STEPS = [
   {
@@ -36,7 +28,7 @@ const STEPS = [
   },
   {
     id: "feel",
-    title: "Notice Your Body",
+    title: "Feel It!",
     prompt: "Name 3 things you can feel",
     placeholder: ["Something you can feel…", "And another…", "One more…"],
   },
@@ -44,9 +36,6 @@ const STEPS = [
 
 const SLOTS = 3;
 
-/* Splits one spoken utterance into separate items, so "a chair, a lamp and my
- * phone" fills three boxes rather than one. Indonesian "dan" and English "and"
- * both act as separators. */
 function splitTranscript(transcript) {
   return transcript
     .split(/,|;|\bdan\b|\band\b/i)
@@ -54,7 +43,7 @@ function splitTranscript(transcript) {
     .filter(Boolean);
 }
 
-export default function GroundingSequence() {
+export default function GroundingSequence({ lang, onComplete }) {
   const [stepIndex, setStepIndex] = useState(0);
   const [answers, setAnswers] = useState(() => STEPS.map(() => Array(SLOTS).fill("")));
   const [praise, setPraise] = useState(false);
@@ -78,7 +67,6 @@ export default function GroundingSequence() {
     [stepIndex]
   );
 
-  // Speech fills the empty boxes in order, leaving anything already typed alone.
   const handleTranscript = useCallback(
     (transcript) => {
       const items = splitTranscript(transcript);
@@ -99,10 +87,9 @@ export default function GroundingSequence() {
     [stepIndex]
   );
 
-  const speech = useSpeechInput({ onTranscript: handleTranscript });
+  const speech = useSpeechInput({ onTranscript: handleTranscript, lang });
 
-  // "Let's try again" is ONLY ever about the mic not catching sound — never
-  // about what the user said.
+  // Non-judgmental mic feedback ONLY about audio capture, never answer content.
   const micMessage = useMemo(() => {
     if (speech.listening) return "Listening… say them out loud.";
     if (speech.error === "no-speech")
@@ -118,19 +105,18 @@ export default function GroundingSequence() {
     setNudge(null);
     if (stepIndex >= STEPS.length - 1) {
       setDone(true);
+      if (onComplete) onComplete();
       return;
     }
-    // A brief "Perfect!" beat between steps, as in the reference flow.
     setPraise(true);
     setTimeout(() => {
       setPraise(false);
       setStepIndex((i) => i + 1);
     }, 900);
-  }, [stepIndex]);
+  }, [stepIndex, onComplete]);
 
   const onNext = useCallback(() => {
     if (filledCount < SLOTS) {
-      // A nudge, not a rejection — and the skip button below still works.
       const remaining = SLOTS - filledCount;
       setNudge(
         `Take your time — ${remaining} more when you're ready. Or skip ahead, that's fine too.`
@@ -145,14 +131,14 @@ export default function GroundingSequence() {
   if (done) {
     return (
       <section className="grounding-seq" aria-live="polite">
-        <p className="seq-title">You did that.</p>
+        <p className="seq-title">You're All Set!</p>
         <p className="seq-done">
           You just brought yourself back to the room. If it helped, you can go
           through it again any time.
         </p>
         <button
           type="button"
-          className="btn btn-ghost"
+          className="btn btn-white btn-sm"
           onClick={() => {
             setAnswers(STEPS.map(() => Array(SLOTS).fill("")));
             setStepIndex(0);
@@ -207,16 +193,18 @@ export default function GroundingSequence() {
         ))}
       </div>
 
-      {/* Speech is offered, never required. */}
+      {/* Speech is offered as a Figma circular mic button, never required. */}
       {speech.supported && (
         <div className="seq-mic-wrap">
           <button
             type="button"
             className={`seq-mic${speech.listening ? " listening" : ""}`}
             onClick={speech.listening ? speech.stop : speech.start}
-            aria-label={speech.listening ? "Stop listening" : "Say your answers out loud"}
+            aria-label={
+              speech.listening ? "Stop listening" : "Say your answers out loud"
+            }
           >
-            {speech.listening ? <WaveIcon /> : <MicIcon />}
+            {speech.listening ? <WaveIcon size={28} /> : <MicIcon size={28} />}
           </button>
           <p className="seq-mic-hint">
             {micMessage || "Tap to say them out loud, or just type."}
@@ -224,54 +212,21 @@ export default function GroundingSequence() {
         </div>
       )}
 
-      {nudge && <p className="seq-nudge" role="status">{nudge}</p>}
+      {nudge && (
+        <p className="seq-nudge" role="status">
+          {nudge}
+        </p>
+      )}
 
       <div className="seq-actions">
         <button type="button" className="btn btn-primary" onClick={onNext}>
           {stepIndex === STEPS.length - 1 ? "Done" : "Next"}
         </button>
         {/* Never trapped. */}
-        <button type="button" className="btn btn-ghost" onClick={advance}>
+        <button type="button" className="btn btn-quiet" onClick={advance}>
           Skip this one
         </button>
       </div>
     </section>
-  );
-}
-
-function MicIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-      <path
-        d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3Z"
-        fill="currentColor"
-      />
-      <path
-        d="M18 11a6 6 0 0 1-12 0M12 17v4"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function WaveIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-      {[3, 8, 13, 18].map((x, i) => (
-        <rect
-          key={x}
-          className={`wave-bar wave-bar-${i}`}
-          x={x}
-          y="8"
-          width="3"
-          height="8"
-          rx="1.5"
-          fill="currentColor"
-        />
-      ))}
-    </svg>
   );
 }

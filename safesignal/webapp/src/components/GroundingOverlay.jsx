@@ -1,13 +1,15 @@
-/* The grounding overlay.
+/* The global crisis grounding overlay.
  *
- * Renders synchronously on trigger with zero network dependency. Everything it
- * shows — including the crisis number — is already on the device.
+ * Renders synchronously on trigger with ZERO network dependency. Everything it
+ * shows — including the 119 crisis hotline — is baked into the bundle.
  *
- * The breathing circle animates via CSS; under prefers-reduced-motion the
- * stylesheet swaps it for static text. That fallback lives in CSS on purpose,
- * so it can't be broken by JS failing to run.
+ * Visuals follow Figma's calming sky-blue Breathing & Grounding screens, while
+ * strictly keeping the hotline, live status feed, and cancel button visible
+ * throughout. Under `prefers-reduced-motion: reduce`, CSS swaps the animated
+ * orb for static breathing instructions so JS failure can never break it.
  */
 
+import { useEffect, useState } from "react";
 import GroundingSequence from "./GroundingSequence";
 import ResourceLinks from "./ResourceLinks";
 
@@ -15,8 +17,17 @@ export default function GroundingOverlay({
   calmed,
   statusLines,
   resources,
+  lang,
   onCancel,
 }) {
+  const [inhale, setInhale] = useState(true);
+
+  useEffect(() => {
+    if (calmed) return undefined;
+    const id = setInterval(() => setInhale((v) => !v), 4000);
+    return () => clearInterval(id);
+  }, [calmed]);
+
   return (
     <div
       className={`overlay${calmed ? " calmed" : ""}`}
@@ -31,17 +42,19 @@ export default function GroundingOverlay({
         </p>
 
         <div className="breathing-wrap">
+          <h2 className="breathing-heading">Breathing</h2>
           <div className="breathing-circle" aria-hidden="true" />
-          <p className="breathing-text">Breathe in… and out…</p>
+          <p className="breathing-text">
+            {calmed ? "Take your time." : inhale ? "Breathe In" : "Breathe Out"}
+          </p>
           <p className="breathing-text-static">
             Try slow breaths: in for 4 counts, hold for 4, out for 4. Repeat as
             long as it helps.
           </p>
         </div>
 
-        {/* 3-3-3: see, hear, feel. Spoken or typed — both work, and neither is
-            required to move on. */}
-        <GroundingSequence />
+        {/* 3-3-3: see, hear, feel. Spoken or typed — both work, neither required. */}
+        <GroundingSequence lang={lang} />
 
         {/* Always present during an alert, whatever the server manages to do. */}
         <section className="overlay-resources">

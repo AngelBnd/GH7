@@ -1,19 +1,28 @@
-/* Daily check-in: C-SSRS assessment -> branch -> journal.
+/* Daily check-in wizard: Pre-assessment -> C-SSRS (step-by-step) -> Calm Result
+ * -> Emergency Contact (skippable, non-high) or ProfessionalHelp (high) -> Journal.
  *
- * Flow (per the requested design):
- *   sign in -> assessment
- *     -> none/low/moderate : offer to set up a trusted contact, then journal
- *     -> high              : professional help + hospital, then journal
- *
- * Question wording comes from the server verbatim — this file must never
- * reword, shorten, or reorder it. `result.stage` routes which branch renders
- * and is never displayed as text.
+ * SAFETY RULES PRESERVED:
+ *   - Verbatim C-SSRS questions & examples come strictly from /assessment/questions.
+ *   - Conditional routing: Q2=no skips directly to Q6; Q6=yes asks 3-month recency.
+ *   - `result.stage` routes the branch and is NEVER displayed as a label/score.
+ *   - Every stage (including "none") displays crisis resources (tel:119).
+ *   - No auto-triggering of calls from screening answers.
+ *   - Journal autosaves locally to localStorage so reload/crash never loses text.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import MobileShell from "../components/MobileShell";
 import ProfessionalHelp from "../components/ProfessionalHelp";
 import ResourceLinks from "../components/ResourceLinks";
+import {
+  ArrowCircleLeftIcon,
+  ArrowCircleRightIcon,
+  BookmarkAddIcon,
+  PhoneIcon,
+  RelationIcon,
+  UserFieldIcon,
+} from "../components/Icons";
 import { api } from "../api";
 
 const draftKey = (id) => `safesignal_journal_draft_${id}`;
@@ -27,13 +36,18 @@ export default function CheckIn() {
   const [questions, setQuestions] = useState([]);
   const [followUp, setFollowUp] = useState("");
   const [sessionId, setSessionId] = useState(null);
+
+  // Wizard phase: "intro" | "questions" | "result" | "contact" | "journal"
+  const [phase, setPhase] = useState("intro");
+  const [stepIdx, setStepIdx] = useState(0);
   const [answers, setAnswers] = useState({});
+  const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState(null);
   const [result, setResult] = useState(null);
   const [contacts, setContacts] = useState([]);
+
   const [journal, setJournal] = useState("");
   const [journalNote, setJournalNote] = useState(null);
-  const [showAssessment, setShowAssessment] = useState(false);
 
   const bootedRef = useRef(false);
 
@@ -49,12 +63,12 @@ export default function CheckIn() {
         throw err;
       }
     },
-    [navigate],
+    [navigate]
   );
 
-  // ---- Boot -------------------------------------------------------------
+  // ---- Boot ---------------------------------------------------------------
   useEffect(() => {
-    if (bootedRef.current) return; // StrictMode double-invoke would double-POST
+    if (bootedRef.current) return; // StrictMode double-invoke guard
     bootedRef.current = true;
 
     (async () => {
@@ -67,13 +81,13 @@ export default function CheckIn() {
         const mine = await guard("/me/contacts");
         if (mine) setContacts(mine.contacts);
 
-        // Opening an existing session (e.g. to edit the journal).
+        // Opening an existing session (e.g. editing today's or past journal).
         if (routeSessionId) {
           const s = await guard(`/sessions/${routeSessionId}`);
           if (!s) return;
           setSessionId(s.id);
           setJournal(localStorage.getItem(draftKey(s.id)) || s.journal || "");
-          setShowAssessment(!s.has_assessment);
+          setPhase(s.has_assessment ? "journal" : "intro");
           setLoading(false);
           return;
         }
@@ -82,16 +96,14 @@ export default function CheckIn() {
         if (!today) return;
 
         if (today.status === "completed") {
-          // Already checked in today — one per day. Not an error, not a
-          // scolding; just go to the journal.
           const s = await guard(`/sessions/${today.session_id}`);
           setSessionId(today.session_id);
           setJournal(
             localStorage.getItem(draftKey(today.session_id)) ||
               (s ? s.journal : "") ||
-              "",
+              ""
           );
-          setShowAssessment(false);
+          setPhase("journal");
           setLoading(false);
           return;
         }
@@ -104,10 +116,14 @@ export default function CheckIn() {
         setSessionId(started.session_id);
         if (started.already_checked_in) {
           const s = await guard(`/sessions/${started.session_id}`);
-          setJournal((s && s.journal) || "");
-          setShowAssessment(false);
+          setJournal(
+            localStorage.getItem(draftKey(started.session_id)) ||
+              (s ? s.journal : "") ||
+              ""
+          );
+          setPhase("journal");
         } else {
-          setShowAssessment(true);
+          setPhase("intro");
         }
         setLoading(false);
       } catch (err) {
@@ -117,54 +133,53 @@ export default function CheckIn() {
     })();
   }, [guard, routeSessionId]);
 
-  // ---- Assessment -------------------------------------------------------
-  const answerOf = (id) => (id in answers ? answers[id] : null);
-  const setAnswer = (id, val) => setAnswers((a) => ({ ...a, [id]: val }));
+  // ---- Dynamic C-SSRS Step Sequence ---------------------------------------
+  const questionById = useMemo(() => {
+    const map = {};
+    for (const q of questions) map[q.id] = q;
+    return map;
+  }, [questions]);
 
-  /* Form routing, exactly as the instrument specifies:
-   *   Q2 = yes -> ask Q3, Q4, Q5, Q6
-   *   Q2 = no  -> skip directly to Q6
-   *   Q6 = yes -> ask the 3-month recency follow-up
-   */
-  const q2 = answerOf("q2");
-  const isVisible = (id) => {
-    if (["q3", "q4", "q5"].includes(id)) return q2 === true;
-    if (id === "q6") return q2 !== null;
-    return true;
-  };
+  const activeSteps = useMemo(() => {
+    if (!questions.length) return [];
+    const list = [];
+    if (questionById.q1) list.push({ ...questionById.q1, progressSlot: 0 });
+    if (questionById.q2) list.push({ ...questionById.q2, progressSlot: 1 });
 
-  async function submitAssessment(e) {
-    e.preventDefault();
+    if (answers.q2 === true) {
+      if (questionById.q3) list.push({ ...questionById.q3, progressSlot: 2 });
+      if (questionById.q4) list.push({ ...questionById.q4, progressSlot: 3 });
+      if (questionById.q5) list.push({ ...questionById.q5, progressSlot: 4 });
+    }
+    if (questionById.q6) list.push({ ...questionById.q6, progressSlot: 5 });
+
+    if (answers.q6 === true) {
+      list.push({
+        id: "q6_past_3_months",
+        timeframe: "Past 3 months",
+        text: followUp,
+        example: null,
+        progressSlot: 5,
+      });
+    }
+    return list;
+  }, [questions, questionById, answers.q2, answers.q6, followUp]);
+
+  const currentStep = activeSteps[stepIdx] || null;
+
+  async function submitAnswers(finalAnswers) {
     setFormError(null);
-
+    setSubmitting(true);
     const payload = {
-      q1: answerOf("q1"),
-      q2: answerOf("q2"),
-      q3: answerOf("q3"),
-      q4: answerOf("q4"),
-      q5: answerOf("q5"),
-      q6: answerOf("q6"),
-      q6_past_3_months: answerOf("q6_past_3_months"),
+      q1: finalAnswers.q1 ?? null,
+      q2: finalAnswers.q2 ?? null,
+      q3: finalAnswers.q2 === false ? null : (finalAnswers.q3 ?? null),
+      q4: finalAnswers.q2 === false ? null : (finalAnswers.q4 ?? null),
+      q5: finalAnswers.q2 === false ? null : (finalAnswers.q5 ?? null),
+      q6: finalAnswers.q6 ?? null,
+      q6_past_3_months:
+        finalAnswers.q6 === true ? (finalAnswers.q6_past_3_months ?? null) : null,
     };
-
-    if (payload.q1 === null || payload.q2 === null) {
-      return setFormError("Please answer the first two questions.");
-    }
-    if (payload.q6 === null)
-      return setFormError("Please answer the last question.");
-    if (
-      payload.q2 === true &&
-      [payload.q3, payload.q4, payload.q5].includes(null)
-    ) {
-      return setFormError("Please answer each question above.");
-    }
-    if (payload.q6 === true && payload.q6_past_3_months === null) {
-      return setFormError("Please answer the last question.");
-    }
-    // Q2 = no means Q3-Q5 were never shown; send null rather than a guess.
-    if (payload.q2 === false) {
-      payload.q3 = payload.q4 = payload.q5 = null;
-    }
 
     try {
       const res = await guard(`/sessions/${sessionId}/assessment`, {
@@ -173,18 +188,59 @@ export default function CheckIn() {
       });
       if (res) {
         setResult(res);
-        setShowAssessment(false);
+        setPhase("result");
       }
     } catch (err) {
-      if (err.status === 409) return setShowAssessment(false);
-      setFormError(err.message || "Couldn't save your answers.");
+      if (err.status === 409) {
+        setPhase("journal");
+      } else {
+        setFormError(err.message || "Couldn't save your answers. Please try again.");
+      }
+    } finally {
+      setSubmitting(false);
     }
   }
 
-  // ---- Journal ----------------------------------------------------------
+  function handleAnswer(val) {
+    if (!currentStep || submitting) return;
+    setFormError(null);
+
+    const nextAnswers = { ...answers, [currentStep.id]: val };
+    if (currentStep.id === "q2" && val === false) {
+      nextAnswers.q3 = null;
+      nextAnswers.q4 = null;
+      nextAnswers.q5 = null;
+    }
+    if (currentStep.id === "q6" && val === false) {
+      nextAnswers.q6_past_3_months = null;
+    }
+    setAnswers(nextAnswers);
+
+    // Determine next sequence under `nextAnswers`.
+    const nextIds = ["q1", "q2"];
+    if (nextAnswers.q2 === true) nextIds.push("q3", "q4", "q5");
+    nextIds.push("q6");
+    if (nextAnswers.q6 === true) nextIds.push("q6_past_3_months");
+
+    const curPos = nextIds.indexOf(currentStep.id);
+    if (curPos >= 0 && curPos < nextIds.length - 1) {
+      setStepIdx(curPos + 1);
+    } else {
+      submitAnswers(nextAnswers);
+    }
+  }
+
+  function handleBack() {
+    if (stepIdx > 0) {
+      setStepIdx((i) => i - 1);
+    } else {
+      setPhase("intro");
+    }
+  }
+
+  // ---- Journal ------------------------------------------------------------
   function onJournalChange(e) {
     setJournal(e.target.value);
-    // Autosave locally so a crash or dead battery doesn't eat what they wrote.
     if (sessionId) localStorage.setItem(draftKey(sessionId), e.target.value);
   }
 
@@ -198,262 +254,383 @@ export default function CheckIn() {
       setJournalNote("Saved.");
     } catch {
       setJournalNote(
-        "Couldn't save that just now — your writing is still here on this device.",
+        "Couldn't save that just now — your writing is still safe on this device."
       );
     }
   }
 
   if (loading) {
     return (
-      <main id="main-screen">
-        <p className="muted">Loading…</p>
-      </main>
+      <MobileShell tone="gradient">
+        <p className="muted" style={{ textAlign: "center", marginTop: 64 }}>
+          Loading…
+        </p>
+      </MobileShell>
     );
   }
 
-  const needsContact =
-    result && result.next_step === "collect_contact" && contacts.length === 0;
-
-  return (
-    <main id="main-screen">
-      <header className="app-header">
-        <img
-          src="/icons/icon.svg"
-          alt=""
-          className="logo"
-          width="44"
-          height="44"
-        />
-        <h1>Selfty</h1>
-      </header>
-
-      {pageError && (
-        <p className="error" role="alert">
+  if (pageError) {
+    return (
+      <MobileShell showNav tone="gradient">
+        <h1 className="page-title page-title-sm">Check In</h1>
+        <p className="error-banner" role="alert">
           {pageError}
         </p>
-      )}
+        <Link to="/home" className="btn btn-white">
+          Return to Home
+        </Link>
+      </MobileShell>
+    );
+  }
 
-      {showAssessment && (
-        <section className="card">
-          <h2>A few questions</h2>
-          <p>
-            These are the same questions used by clinicians and helplines.
-            Answer however is true for you — nothing here is graded, and only
-            you see it.
-          </p>
-          <form onSubmit={submitAssessment}>
-            {questions.map((q) => (
-              <div key={q.id} hidden={!isVisible(q.id)}>
-                <fieldset className="question">
-                  <legend>
-                    <span className="q-timeframe">{q.timeframe}</span> {q.text}
-                  </legend>
-                  {q.example && (
-                    <p className="q-example">For example: “{q.example}”</p>
-                  )}
-                  <YesNo
-                    name={q.id}
-                    value={answerOf(q.id)}
-                    onChange={(v) => setAnswer(q.id, v)}
-                  />
-                </fieldset>
+  // ---- Phase 1: Intro (Figma Asses 0 / Check In) --------------------------
+  if (phase === "intro") {
+    return (
+      <MobileShell tone="gradient">
+        <div className="welcome-screen">
+          <div>
+            <p className="welcome-eyebrow">Check In</p>
+          </div>
+          <div>
+            <h1 className="welcome-hero" style={{ fontSize: 32, marginBottom: 14 }}>
+              We'd like to understand how you're feeling today.
+            </h1>
+            <p className="muted" style={{ fontSize: 14, maxWidth: 310, margin: "0 auto" }}>
+              These are the same questions used by clinicians and helplines.
+              Nothing here is graded, and only you see it.
+            </p>
+          </div>
+          <div className="welcome-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setStepIdx(0);
+                setPhase("questions");
+              }}
+            >
+              <span>Start Assessment</span>
+              <ArrowCircleRightIcon size={20} />
+            </button>
+            <Link to="/home" className="btn btn-quiet">
+              Back to Home
+            </Link>
+          </div>
+        </div>
+      </MobileShell>
+    );
+  }
 
-                {q.id === "q6" && answerOf("q6") === true && (
-                  <div className="question sub-question">
-                    <p className="sub-legend">{followUp}</p>
-                    <YesNo
-                      name="q6_past_3_months"
-                      value={answerOf("q6_past_3_months")}
-                      onChange={(v) => setAnswer("q6_past_3_months", v)}
-                    />
-                  </div>
-                )}
-              </div>
-            ))}
+  // ---- Phase 2: Step-by-Step C-SSRS Wizard (Figma Asses 1-6) --------------
+  if (phase === "questions" && currentStep) {
+    const slot = currentStep.progressSlot;
+    const chosen = answers[currentStep.id];
+
+    return (
+      <MobileShell tone="sky">
+        <div className="wizard-screen">
+          <div>
+            <ol className="wizard-progress" aria-label="Assessment progress">
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <li
+                  key={i}
+                  className={i < slot ? "done" : i === slot ? "active" : undefined}
+                  aria-current={i === slot ? "step" : undefined}
+                />
+              ))}
+            </ol>
+
+            <button
+              type="button"
+              className="wizard-back-btn"
+              onClick={handleBack}
+              aria-label="Previous question"
+            >
+              <ArrowCircleLeftIcon size={26} />
+            </button>
+          </div>
+
+          <div className="wizard-body">
+            <span className="wizard-timeframe">{currentStep.timeframe}</span>
+            <h1 className="wizard-question">{currentStep.text}</h1>
+            {currentStep.example && (
+              <p className="wizard-example">For example: “{currentStep.example}”</p>
+            )}
+          </div>
+
+          <div>
             {formError && (
-              <p className="error" role="alert">
+              <p className="error-banner" role="alert">
                 {formError}
               </p>
             )}
-            <button type="submit" className="btn btn-primary">
-              Done
-            </button>
-          </form>
-        </section>
-      )}
+            <div className="wizard-yn-row">
+              <button
+                type="button"
+                className={`btn btn-yn btn-yn-no${chosen === false ? " selected" : ""}`}
+                disabled={submitting}
+                onClick={() => handleAnswer(false)}
+              >
+                No
+              </button>
+              <button
+                type="button"
+                className={`btn btn-yn btn-yn-yes${chosen === true ? " selected" : ""}`}
+                disabled={submitting}
+                onClick={() => handleAnswer(true)}
+              >
+                Yes
+              </button>
+            </div>
+          </div>
+        </div>
+      </MobileShell>
+    );
+  }
 
-      {/* The "high" branch: honest about limits, and not a dead end. */}
-      {result && result.next_step === "professional_help" && (
-        <ProfessionalHelp
-          headline={result.headline}
-          body={result.body}
-          resources={result.resources}
-        />
-      )}
+  // ---- Phase 3: Calm Result Screen (No Stage Labels, Always Shows 119) ----
+  if (phase === "result" && result) {
+    const isHigh = result.next_step === "professional_help";
+    const needsContact =
+      result.next_step === "collect_contact" && contacts.length === 0;
 
-      {/* Every other stage, including "none". */}
-      {result && result.next_step === "collect_contact" && (
-        <section className="card">
-          <h2>{result.headline}</h2>
-          <p>{result.body}</p>
-          <ResourceLinks resources={result.resources} />
-          {result.offer_reach_button && (
-            <Link className="btn btn-primary" to="/?reach=1">
-              Reach my contacts now
-            </Link>
-          )}
-        </section>
-      )}
+    return (
+      <MobileShell tone={isHigh ? "warm" : "calm"}>
+        <h1 className="page-title page-title-sm" style={{ marginBottom: 18 }}>
+          Check-In Support
+        </h1>
 
-      {needsContact && <AddContact onAdded={(c) => setContacts([c])} />}
+        {isHigh ? (
+          <ProfessionalHelp
+            headline={result.headline}
+            body={result.body}
+            resources={result.resources}
+          />
+        ) : (
+          <section className="result-card">
+            <h2>{result.headline}</h2>
+            <p className="lead">{result.body}</p>
+            <ResourceLinks resources={result.resources} />
+            {result.offer_reach_button && (
+              <Link
+                className="btn btn-primary"
+                to="/home?reach=1"
+                style={{ marginTop: 6 }}
+              >
+                Reach my contacts now
+              </Link>
+            )}
+          </section>
+        )}
 
-      {(result || !showAssessment) && sessionId && (
-        <section className="card">
-          <h2>Anything you want to write down?</h2>
-          <p>
-            Optional, and only you can read it. Write as much or as little as
-            you like.
-          </p>
-          <label className="field">
-            <span className="visually-hidden">Journal entry</span>
-            <textarea
-              rows={8}
-              placeholder="Today…"
-              value={journal}
-              onChange={onJournalChange}
-            />
-          </label>
-          {journalNote && (
-            <p className="hint" role="status">
-              {journalNote}
-            </p>
-          )}
+        <div className="stack" style={{ marginTop: "auto", paddingTop: 12 }}>
           <button
             type="button"
-            className="btn btn-primary"
-            onClick={saveJournal}
+            className="btn btn-white"
+            onClick={() => setPhase(needsContact ? "contact" : "journal")}
           >
+            <span>{needsContact ? "Next: Emergency Contact" : "Continue to Journal"}</span>
+            <ArrowCircleRightIcon size={20} />
+          </button>
+          <Link to="/home" className="btn btn-quiet">
+            Return to Home
+          </Link>
+        </div>
+      </MobileShell>
+    );
+  }
+
+  // ---- Phase 4: Skippable Emergency Contact (Figma 52:51) -----------------
+  if (phase === "contact") {
+    return (
+      <MobileShell tone="gradient">
+        <OnboardingEmergencyContact
+          onDone={(created) => {
+            if (created) setContacts([created]);
+            setPhase("journal");
+          }}
+        />
+      </MobileShell>
+    );
+  }
+
+  // ---- Phase 5: Private Journal -------------------------------------------
+  return (
+    <MobileShell showNav tone="gradient">
+      <h1 className="page-title page-title-sm">Your Journal</h1>
+
+      <section className="soft-card">
+        <h2>Anything you want to write down?</h2>
+        <p>
+          Optional, and only you can read it. Write as much or as little as you
+          like — it autosaves on this device as you type.
+        </p>
+
+        <label className="selfty-field">
+          <span className="visually-hidden">Journal entry</span>
+          <textarea
+            className="selfty-textarea"
+            rows={8}
+            placeholder="Today…"
+            value={journal}
+            onChange={onJournalChange}
+          />
+        </label>
+
+        {journalNote && (
+          <p className="hint-banner" role="status">
+            {journalNote}
+          </p>
+        )}
+
+        <div className="stack">
+          <button type="button" className="btn btn-primary" onClick={saveJournal}>
             Save
           </button>
-          <Link className="btn btn-quiet" to="/dashboard">
-            Back to dashboard
+          <Link className="btn btn-soft" to="/home">
+            Return to Home
           </Link>
-        </section>
-      )}
-    </main>
+        </div>
+      </section>
+    </MobileShell>
   );
 }
 
-function YesNo({ name, value, onChange }) {
-  return (
-    <div className="yes-no">
-      {[
-        [true, "Yes"],
-        [false, "No"],
-      ].map(([val, text]) => (
-        <label className="yn-option" key={text}>
-          <input
-            type="radio"
-            name={name}
-            checked={value === val}
-            onChange={() => onChange(val)}
-          />
-          <span>{text}</span>
-        </label>
-      ))}
-    </div>
-  );
-}
-
-/* Asked after the assessment for the none/low/moderate branch. Skippable —
- * a required contact field is a wall in front of a crisis app, and skipping is
- * exactly the case the hotline fallback exists for. */
-function AddContact({ onAdded }) {
+/* Skippable post-assessment Emergency Contact screen (Figma 52:51). */
+function OnboardingEmergencyContact({ onDone }) {
   const [label, setLabel] = useState("");
+  const [relation, setRelation] = useState("");
   const [phone, setPhone] = useState("");
   const [note, setNote] = useState(null);
   const [error, setError] = useState(null);
-  const [done, setDone] = useState(false);
-
-  if (done) return null;
+  const [busy, setBusy] = useState(false);
 
   async function onSubmit(e) {
     e.preventDefault();
     setError(null);
+    setBusy(true);
     try {
       const created = await api("/me/contacts", {
         method: "POST",
         body: {
           label: label.trim() || "your trusted contact",
+          relation: relation.trim() || null,
           phone,
           priority: 0,
         },
       });
-      // Show the normalized number rather than silently "fixing" what they typed.
       if (created.phone_e164 !== phone.trim()) {
-        setNote(
-          `Saved as ${created.phone_e164} — that's the number we'll dial.`,
-        );
+        setNote(`Saved as ${created.phone_e164} — that's the number we'll dial.`);
+        setTimeout(() => onDone(created), 1200);
+      } else {
+        onDone(created);
       }
-      onAdded(created);
-      setDone(true);
     } catch (err) {
       setError(err.message || "Couldn't add that contact.");
+      setBusy(false);
     }
   }
 
   return (
-    <section className="card">
-      <h2>Who should we reach?</h2>
-      <p>
-        If you press your button, SafeSignal <strong>calls and texts</strong>{" "}
-        this person — a phone call and a message saying you pressed your button
-        and could use support. Add someone you'd want to hear from.
+    <div className="auth-screen">
+      <h1 className="page-title page-title-sm" style={{ marginBottom: 10 }}>
+        Emergency
+        <br />
+        Contact
+      </h1>
+      <p
+        className="muted"
+        style={{ textAlign: "center", fontSize: 13.5, margin: "0 0 22px" }}
+      >
+        If you press your button, Selfty <strong>calls and texts</strong> this
+        person saying you pressed your button and could use support.
       </p>
+
       <form onSubmit={onSubmit}>
-        <label className="field">
-          <span>Their name</span>
-          <input
-            type="text"
-            placeholder="e.g. Sister"
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-          />
-        </label>
-        <label className="field">
-          <span>Their phone</span>
-          <input
-            type="tel"
-            placeholder="0812 3456 7890"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            required
-          />
-          <small>Indonesian numbers starting 08 are fine.</small>
-        </label>
+        <div className="selfty-field">
+          <div className="selfty-input-wrap">
+            <span className="selfty-input-icon" aria-hidden="true">
+              <UserFieldIcon size={20} />
+            </span>
+            <input
+              className="selfty-input"
+              type="text"
+              placeholder="Name"
+              aria-label="Contact name"
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="selfty-field">
+          <div className="selfty-input-wrap">
+            <span className="selfty-input-icon" aria-hidden="true">
+              <RelationIcon size={20} />
+            </span>
+            <input
+              className="selfty-input"
+              type="text"
+              placeholder="Relation (e.g. Sister, Partner)"
+              aria-label="Relationship"
+              value={relation}
+              onChange={(e) => setRelation(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="selfty-field">
+          <div className="selfty-input-wrap">
+            <span className="selfty-input-icon" aria-hidden="true">
+              <PhoneIcon size={18} />
+            </span>
+            <input
+              className="selfty-input"
+              type="tel"
+              placeholder="Phone Number (e.g. 0812 3456 7890)"
+              aria-label="Phone number"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              required
+            />
+          </div>
+          <span className="selfty-field-help">
+            Indonesian numbers starting with 08 are normalized to +628 automatically.
+          </span>
+        </div>
+
         {error && (
-          <p className="error" role="alert">
+          <p className="error-banner" role="alert">
             {error}
           </p>
         )}
-        {note && <p className="hint">{note}</p>}
-        <div className="stack">
-          <button type="submit" className="btn btn-primary">
-            Add contact
-          </button>
-          <button
-            type="button"
-            className="btn btn-quiet"
-            onClick={() => setDone(true)}
-          >
-            Skip for now
-          </button>
-        </div>
+        {note && (
+          <p className="hint-banner" role="status">
+            {note}
+          </p>
+        )}
+
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          <BookmarkAddIcon size={18} />
+          <span>{busy ? "Saving…" : "Save Contact"}</span>
+        </button>
       </form>
+
+      <div className="divider-or">or</div>
+
+      <button
+        type="button"
+        className="btn btn-white"
+        onClick={() => onDone(null)}
+      >
+        Skip for Now
+      </button>
+
       <p className="fine-print">
-        No contacts is fine — the crisis line above is always here, and you can
-        add someone any time from your dashboard.
+        <strong>Tip:</strong> You can always add an emergency contact later in
+        Contacts. Until then, we'll provide trusted crisis hotline information
+        whenever appropriate.
       </p>
-    </section>
+    </div>
   );
 }

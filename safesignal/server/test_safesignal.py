@@ -605,3 +605,80 @@ def test_delete_me_purges_everything(client):
     log = main.EVENTS_LOG
     if log.exists():
         assert "private" not in log.read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Contacts edit, relation, reorder & profile edit
+# ---------------------------------------------------------------------------
+
+def test_contact_relation_and_edit_with_idor_protection(client):
+    signup(client, email="b@example.com")
+    created = client.post(
+        "/me/contacts",
+        json={"label": "Rachel Wu", "relation": "Wife", "phone": "08123456789", "priority": 0},
+    )
+    assert created.status_code == 200
+    body = created.json()
+    assert body["relation"] == "Wife"
+    assert body["phone_e164"] == "+628123456789"
+    cid = body["id"]
+
+    updated = client.patch(
+        f"/me/contacts/{cid}",
+        json={"label": "Rachel W.", "relation": "Spouse", "phone": "08998877665"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["label"] == "Rachel W."
+    assert updated.json()["relation"] == "Spouse"
+    assert updated.json()["phone_e164"] == "+628998877665"
+
+    bad = client.patch(f"/me/contacts/{cid}", json={"phone": "invalid"})
+    assert bad.status_code == 422
+
+    # User A cannot edit User B's contact (404, not 403).
+    client.post("/auth/signout")
+    client.cookies.clear()
+    signup(client, email="a@example.com")
+    assert client.patch(f"/me/contacts/{cid}", json={"label": "Hijack"}).status_code == 404
+
+
+def test_contact_reorder_updates_contact_list_order(client):
+    signup(client, email="order@example.com")
+    c1 = client.post(
+        "/me/contacts", json={"label": "First", "phone": "08111111111", "priority": 0}
+    ).json()
+    c2 = client.post(
+        "/me/contacts", json={"label": "Second", "phone": "08222222222", "priority": 1}
+    ).json()
+    c3 = client.post(
+        "/me/contacts", json={"label": "Third", "phone": "08333333333", "priority": 2}
+    ).json()
+
+    r = client.put("/me/contacts/reorder", json={"contact_ids": [c3["id"], c1["id"], c2["id"]]})
+    assert r.status_code == 200
+    assert [c["label"] for c in r.json()["contacts"]] == ["Third", "First", "Second"]
+
+    with SessionLocal() as db:
+        from db import User
+        from sqlalchemy import select
+
+        user = db.scalar(select(User))
+    assert [c["label"] for c in main.contact_list(user)] == ["Third", "First", "Second"]
+
+    # Another user cannot pass foreign contact IDs to reorder.
+    client.post("/auth/signout")
+    client.cookies.clear()
+    signup(client, email="other@example.com")
+    assert client.put("/me/contacts/reorder", json={"contact_ids": [c1["id"]]}).status_code == 404
+
+
+def test_profile_update_and_timezone_validation(client):
+    signup(client, email="prof@example.com", tz="Asia/Jakarta")
+    r = client.patch("/me", json={"display_name": "John Doe", "timezone": "Asia/Makassar"})
+    assert r.status_code == 200
+    assert r.json()["display_name"] == "John Doe"
+    assert r.json()["timezone"] == "Asia/Makassar"
+
+    bad = client.patch("/me", json={"timezone": "Mars/Olympus"})
+    assert bad.status_code == 422
+

@@ -73,6 +73,7 @@ class TrustedContact(Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     label: Mapped[str] = mapped_column(String(80))
+    relation: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
     phone_e164: Mapped[str] = mapped_column(String(20))
     priority: Mapped[int] = mapped_column(Integer, default=0)  # lower = called first
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -185,3 +186,18 @@ def init_db() -> None:
         cur.close()
 
     Base.metadata.create_all(engine)
+
+    # Lightweight backward-compatible upgrade for existing SQLite files created
+    # before `trusted_contacts.relation` existed.
+    if engine.dialect.name == "sqlite":
+        from sqlalchemy import text
+
+        with engine.begin() as conn:
+            cols = {
+                row[1]
+                for row in conn.execute(text("PRAGMA table_info(trusted_contacts)")).all()
+            }
+            if "relation" not in cols:
+                conn.execute(
+                    text("ALTER TABLE trusted_contacts ADD COLUMN relation VARCHAR(60)")
+                )
