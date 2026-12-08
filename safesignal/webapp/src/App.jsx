@@ -8,6 +8,7 @@ import CompleteProfile from "./routes/CompleteProfile";
 import ContactForm from "./routes/ContactForm";
 import Contacts from "./routes/Contacts";
 import Dashboard from "./routes/Dashboard";
+import EditProfile from "./routes/EditProfile";
 import Help from "./routes/Help";
 import Home from "./routes/Home";
 import PreAssessment from "./routes/PreAssessment";
@@ -119,6 +120,14 @@ export default function App() {
         <Route path="/contacts/new" element={<ContactForm />} />
         <Route path="/contacts/:contactId/edit" element={<ContactForm />} />
         <Route path="/profile" element={<Profile />} />
+        <Route
+          path="/profile/edit"
+          element={
+            <AuthRoute>
+              <EditProfile />
+            </AuthRoute>
+          }
+        />
 
         {/* Unknown paths redirect to / (GuestRoute sends signed-in users to /home or /pre-assessment) */}
         <Route path="*" element={<Navigate to="/" replace />} />

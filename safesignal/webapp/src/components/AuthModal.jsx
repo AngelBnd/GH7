@@ -9,6 +9,9 @@ export default function AuthModal({
   message,
   primaryLabel,
   onPrimary,
+  secondaryLabel,
+  onSecondary,
+  secondaryTone = "soft", // "soft" | "danger"
   closeLabel = "Close",
   onClose,
 }) {
@@ -79,15 +82,27 @@ export default function AuthModal({
               {primaryLabel}
             </button>
           )}
-          <button
-            type="button"
-            className={`btn auth-modal-btn ${
-              primaryLabel ? "btn-soft" : "btn-primary"
-            }`}
-            onClick={onClose}
-          >
-            {closeLabel}
-          </button>
+          {secondaryLabel && onSecondary ? (
+            <button
+              type="button"
+              className={`btn auth-modal-btn ${
+                secondaryTone === "danger" ? "btn-danger-soft" : "btn-soft"
+              }`}
+              onClick={onSecondary}
+            >
+              {secondaryLabel}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={`btn auth-modal-btn ${
+                primaryLabel ? "btn-soft" : "btn-primary"
+              }`}
+              onClick={onClose}
+            >
+              {closeLabel}
+            </button>
+          )}
         </div>
       </div>
     </div>

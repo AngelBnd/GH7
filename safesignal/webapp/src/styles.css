@@ -2098,10 +2098,27 @@ textarea {
   box-shadow: var(--shadow-card);
 }
 
+.profile-hero-name-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
 .profile-hero-name {
   font-size: 21px;
   font-weight: 700;
-  margin: 0 0 4px;
+  margin: 0;
+  color: #ffffff;
+}
+
+.profile-star-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  filter: drop-shadow(0 1px 3px rgba(0, 40, 100, 0.28));
 }
 
 .profile-hero-email {
@@ -2171,6 +2188,262 @@ textarea {
   gap: 8px;
   font-size: 13px;
   color: var(--ink-soft);
+}
+
+/* ==== Profile Accordions (Emergency Support, Subscription, About App) ==== */
+.profile-accordion {
+  background: var(--surface);
+  border-radius: var(--radius-input);
+  box-shadow: 0 2px 6px rgba(0, 56, 122, 0.06);
+  overflow: hidden;
+  transition: box-shadow 180ms ease;
+}
+
+.profile-accordion.open {
+  box-shadow: 0 6px 18px rgba(0, 56, 122, 0.11);
+}
+
+.profile-accordion-trigger {
+  box-shadow: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.profile-accordion-chevron {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-soft);
+  transition: transform 200ms ease;
+}
+
+.profile-accordion.open .profile-accordion-chevron {
+  transform: rotate(90deg);
+}
+
+.profile-accordion-collapse[hidden] {
+  display: none;
+}
+
+.profile-accordion-body {
+  padding: 2px 16px 16px;
+  border-top: 1px solid rgba(12, 12, 12, 0.06);
+  animation: accordionFadeIn 180ms ease;
+}
+
+@keyframes accordionFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.profile-accordion-text {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+  margin: 10px 0;
+}
+
+.profile-accordion-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.profile-hotline-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: #eaf7ef;
+  color: var(--success-ink);
+  text-decoration: none;
+  margin-top: 10px;
+}
+
+.profile-hotline-card:hover {
+  background: #dcf3e5;
+}
+
+.profile-hotline-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.profile-hotline-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12px;
+  color: rgba(12, 12, 12, 0.72);
+}
+
+.profile-hotline-info strong {
+  font-size: 14px;
+  color: var(--success-ink);
+}
+
+/* Netflix-style Subscription Panel */
+.sub-active-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eaf7ef;
+  color: var(--success-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.sub-panel-body {
+  padding-top: 12px;
+}
+
+.sub-member-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: linear-gradient(135deg, #288fff 0%, #1c74e4 100%);
+  color: #ffffff;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.sub-member-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.sub-member-since-pill {
+  font-size: 11px;
+  font-weight: 500;
+  background: rgba(255, 255, 255, 0.2);
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.sub-detail-list {
+  margin: 0;
+  padding: 0;
+}
+
+.sub-detail-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid rgba(12, 12, 12, 0.07);
+  font-size: 13px;
+}
+
+.sub-detail-row:last-child {
+  border-bottom: none;
+}
+
+.sub-detail-row dt {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.sub-detail-row dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+  text-align: right;
+}
+
+.sub-detail-sub {
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.sub-status-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--success-ink) !important;
+}
+
+.sub-footnote {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+  margin: 10px 0 0;
+}
+
+/* Dedicated Edit Profile Page (/profile/edit) */
+.edit-profile-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 54px 18px 36px;
+}
+
+.edit-profile-title {
+  margin: 0 0 38px;
+}
+
+.edit-profile-select {
+  cursor: pointer;
+}
+
+.field-error-text {
+  font-size: 12px;
+  color: var(--danger-ink);
+  padding-left: 4px;
+  margin-top: 2px;
+}
+
+.edit-profile-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 32px;
+}
+
+.edit-profile-return-btn {
+  height: 41px;
+  min-height: 41px;
+  border-radius: var(--radius-pill);
+  background: #ffffff;
+  color: #000000;
+  font-size: 14.5px;
+  font-weight: 500;
+  box-shadow: 0 2px 6px rgba(0, 56, 122, 0.08);
+}
+
+.edit-profile-return-btn:hover:not(:disabled) {
+  background: #f5faff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .profile-accordion-chevron,
+  .profile-accordion-body {
+    transition: none;
+    animation: none;
+  }
 }
 
 .toggle-switch {

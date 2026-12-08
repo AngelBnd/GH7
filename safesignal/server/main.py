@@ -19,6 +19,7 @@ Design notes:
 from __future__ import annotations
 
 import asyncio
+import calendar
 import json
 import os
 from datetime import date, datetime, timezone
@@ -510,6 +511,49 @@ def _set_session_cookie(response: Response, token: str) -> None:
 
 # ---- Auth -----------------------------------------------------------------
 
+def _add_months(d: date, months: int) -> date:
+    """Add calendar months while clamping day-of-month (e.g. Jan 31 + 1m -> Feb 28/29)."""
+    total = (d.year * 12 + (d.month - 1)) + months
+    year, month_zero = divmod(total, 12)
+    month = month_zero + 1
+    last_day = calendar.monthrange(year, month)[1]
+    return date(year, month, min(d.day, last_day))
+
+
+def _subscription_for(user: User) -> dict:
+    """Netflix-style active subscription metadata derived from account creation date.
+
+    All registered/signed-in Selfty accounts are assumed to hold an active,
+    on-time monthly subscription.
+    """
+    try:
+        tz = ZoneInfo(user.timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        tz = UTC
+
+    created = user.created_at or utcnow()
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    member_since = created.astimezone(tz).date()
+    today = user_local_date(user)
+
+    # Advance monthly cycle until strictly after today (at least +1 month from member_since).
+    months = 1
+    next_billing = _add_months(member_since, months)
+    while next_billing <= today:
+        months += 1
+        next_billing = _add_months(member_since, months)
+
+    return {
+        "status": "active",
+        "is_active": True,
+        "plan_name": "Selfty Basic",
+        "billing_cycle": "Monthly Plan",
+        "member_since": str(member_since),
+        "next_billing_date": str(next_billing),
+    }
+
+
 def _user_public(user: User) -> dict:
     return {
         "id": user.id,
@@ -517,8 +561,10 @@ def _user_public(user: User) -> dict:
         "display_name": user.display_name,
         "phone_number": user.phone_number,
         "timezone": user.timezone,
+        "created_at": user.created_at.isoformat() if user.created_at else None,
         "profile_completed": bool(user.profile_completed),
         "pre_assessment_completed": bool(user.pre_assessment_completed),
+        "subscription": _subscription_for(user),
     }
 
 
@@ -707,6 +753,11 @@ def update_me(
             raise HTTPException(status_code=422, detail="Display name cannot be empty.")
         user.display_name = cleaned
     if payload.phone_number is not None:
+        if not payload.phone_number.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Phone number is required and cannot be blank.",
+            )
         try:
             user.phone_number = normalize_e164(payload.phone_number)
         except InvalidPhoneNumber as e:

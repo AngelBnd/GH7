@@ -807,4 +807,38 @@ def test_complete_profile_rejects_invalid_phone_and_blank_name(client):
     assert client.get("/me").json()["profile_completed"] is False
 
 
+def test_profile_update_rejects_blank_phone_number(client):
+    signup(client, email="blankphone@example.com")
+    ok = client.patch(
+        "/me", json={"display_name": "Alvina", "phone_number": "08123456789"}
+    )
+    assert ok.status_code == 200
+    assert ok.json()["phone_number"] == "+628123456789"
+
+    # Blank / whitespace phone number must be rejected and preserve existing number
+    for blank in ("", "   "):
+        r = client.patch("/me", json={"display_name": "Alvina", "phone_number": blank})
+        assert r.status_code == 422
+    assert client.get("/me").json()["phone_number"] == "+628123456789"
+
+
+def test_profile_includes_active_subscription_metadata(client):
+    res = signup(client, email="sub@example.com")
+    assert res.status_code == 200
+    sub = res.json()["user"]["subscription"]
+    assert sub["status"] == "active"
+    assert sub["is_active"] is True
+    assert sub["plan_name"] == "Selfty Basic"
+    assert sub["billing_cycle"] == "Monthly Plan"
+
+    member_since = date.fromisoformat(sub["member_since"])
+    next_billing = date.fromisoformat(sub["next_billing_date"])
+    assert next_billing > member_since
+
+    # Consistent across /me and /dashboard
+    assert client.get("/me").json()["subscription"] == sub
+    assert client.get("/dashboard").json()["user"]["subscription"] == sub
+
+
+
 
