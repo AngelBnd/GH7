@@ -39,11 +39,13 @@ export function useSpeechInput({ onTranscript, lang }) {
   const stop = useCallback(() => {
     if (recognitionRef.current) {
       try {
-        recognitionRef.current.stop();
+        recognitionRef.current.abort();
       } catch {
         /* already stopped */
       }
+      recognitionRef.current = null;
     }
+    setListening(false);
   }, []);
 
   const start = useCallback(() => {

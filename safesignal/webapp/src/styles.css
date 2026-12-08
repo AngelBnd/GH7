@@ -2205,6 +2205,7 @@ textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .toggle-switch,
   .toggle-switch-thumb {
     transition: none;
@@ -2229,122 +2230,248 @@ textarea {
   background: #f9dbdb;
 }
 
-/* ==== Grounding Overlay (Figma Sky-Blue Aesthetic + Safety Rules) ==== */
-.overlay {
+/* ==== Support Sequence Overlay (Figma Breath/Rhythm/Grounding/Finish + 342:450) ==== */
+.support-overlay {
   position: fixed;
   inset: 0;
-  background: linear-gradient(180deg, #b8dcfe 0%, #9ac8fa 100%);
-  color: var(--ink);
+  background: #9ac8fa;
+  color: #000000;
   overflow-y: auto;
   z-index: 100;
+  transition: background 400ms ease;
 }
 
-.overlay-inner {
+.support-overlay-finish {
+  background: linear-gradient(180deg, #d5e8f9 47.115%, #9ac8fa 100%);
+}
+
+.support-overlay-shell {
   max-width: 430px;
+  min-height: 100dvh;
   margin: 0 auto;
-  padding: 28px 22px 36px;
+  padding: 20px 22px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   text-align: center;
 }
 
-.reassure {
+/* Subtle top stage progression (Breathing · Rhythm · Grounding) */
+.support-top-bar {
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
+}
+
+.support-stage-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  padding: 4px;
+  margin: 0;
+  background: rgba(255, 255, 255, 0.32);
+  border-radius: 999px;
+}
+
+.support-stage-pills li {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: rgba(0, 0, 0, 0.55);
+  padding: 4px 11px;
+  border-radius: 999px;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.support-stage-pills li.active {
+  background: rgba(255, 255, 255, 0.92);
+  color: #000000;
+  font-weight: 600;
+  box-shadow: 0 2px 6px rgba(0, 56, 122, 0.08);
+}
+
+.support-stage-pills li.done {
+  color: rgba(0, 0, 0, 0.78);
+}
+
+.support-stage-complete-tag {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--success-ink);
+  background: var(--success-bg);
+  padding: 5px 14px;
+  border-radius: 999px;
+}
+
+/* Stage body */
+.support-stage-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 12px 0 16px;
+}
+
+.support-stage-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+
+.support-stage-title {
   font-family: var(--font-display);
-  font-size: 24px;
+  font-size: 44px;
   font-weight: 700;
+  line-height: 1.12;
+  color: #000000;
+  margin: 0 0 12px;
+}
+
+.support-stage-prompt {
+  font-family: var(--font-sans);
+  font-size: 27px;
+  font-weight: 400;
   line-height: 1.25;
-  margin: 0 0 6px;
-  color: var(--ink);
+  color: #000000;
+  margin: 0 0 8px;
 }
 
-.reassure-sub {
-  font-size: 13.5px;
-  color: rgba(12, 12, 12, 0.72);
-  margin: 0 0 22px;
+.support-reduced-guide {
+  display: none;
+  font-size: 14px;
+  color: rgba(0, 0, 0, 0.75);
+  margin: 4px 0 8px;
 }
 
-/* Soft Glowing Breathing Orb (Figma Breath 1-3) */
-.breathing-wrap {
-  margin: 0 0 24px;
-  padding: 16px 12px 18px;
-  background: rgba(255, 255, 255, 0.34);
-  border-radius: 22px;
+.support-stage-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: rgba(0, 0, 0, 0.62);
+  margin-top: 6px;
 }
 
-.breathing-heading {
-  font-family: var(--font-display);
-  font-size: 24px;
-  font-weight: 700;
-  margin: 0 0 16px;
-  color: var(--ink);
+.support-skip-link {
+  background: none;
+  border: none;
+  padding: 4px 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: rgba(0, 0, 0, 0.72);
+  text-decoration: underline;
+  cursor: pointer;
 }
 
-.breathing-circle {
-  width: 126px;
-  height: 126px;
-  margin: 0 auto 14px;
+.support-skip-link:hover {
+  color: #000000;
+}
+
+/* Orb Stage (Breathing & Rhythm — Figma 62:252, 62:263, 62:274) */
+.support-orb-stage {
+  width: 280px;
+  height: 280px;
+  margin: 18px auto 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.breath-orb {
+  width: 276px;
+  height: 276px;
   border-radius: 50%;
   background: radial-gradient(circle,
+      rgba(255, 255, 255, 1) 0%,
+      rgba(255, 255, 255, 0.94) 44%,
+      rgba(255, 255, 255, 0.35) 66%,
+      rgba(255, 255, 255, 0) 78%);
+  will-change: transform;
+}
+
+.breath-orb-out {
+  transform: scale(0.32);
+  transition: transform 5s cubic-bezier(0.42, 0, 0.58, 1);
+}
+
+.breath-orb-in {
+  transform: scale(1);
+  transition: transform 5s cubic-bezier(0.42, 0, 0.58, 1);
+}
+
+.breath-orb-hold {
+  transform: scale(1);
+  transition: transform 0.5s ease;
+}
+
+.support-overlay.calmed .breath-orb {
+  transition: transform 0.6s ease;
+  transform: scale(0.75);
+}
+
+/* Rhythm Focus Orb (Figma Rhythm 1 white glow -> Rhythm 2 red glow) */
+.rhythm-focus-orb {
+  width: 272px;
+  height: 272px;
+  border-radius: 50%;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  background: radial-gradient(circle,
       rgba(255, 255, 255, 0.98) 0%,
-      rgba(255, 255, 255, 0.85) 48%,
+      rgba(255, 255, 255, 0.72) 42%,
+      rgba(255, 255, 255, 0.16) 64%,
       rgba(255, 255, 255, 0) 76%);
-  animation: breathe 8s ease-in-out infinite;
+  transform: scale(0.96);
+  transition: transform 300ms ease, background 300ms ease, filter 240ms ease;
 }
 
-@keyframes breathe {
-
-  0%,
-  100% {
-    transform: scale(0.68);
-  }
-
-  50% {
-    transform: scale(1.06);
-  }
+.rhythm-focus-orb.red {
+  background: radial-gradient(circle,
+      rgba(255, 255, 255, 0.98) 0%,
+      rgba(240, 62, 62, 0.88) 38%,
+      rgba(210, 20, 20, 0.82) 56%,
+      rgba(210, 20, 20, 0) 76%);
+  transform: scale(1.04);
 }
 
-.breathing-text {
-  font-size: 16px;
-  font-weight: 500;
-  color: var(--ink);
-  margin: 0;
+.rhythm-focus-orb.hit {
+  background: radial-gradient(circle,
+      rgba(255, 255, 255, 1) 0%,
+      rgba(196, 240, 212, 0.82) 48%,
+      rgba(255, 255, 255, 0) 76%);
+  transform: scale(1);
 }
 
-.breathing-text-static {
-  display: none;
+.rhythm-focus-orb:focus-visible {
+  outline: 3px solid var(--primary-deep);
+  outline-offset: 6px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .breathing-circle {
-    display: none;
-  }
-
-  .breathing-text {
-    display: none;
-  }
-
-  .breathing-text-static {
-    display: block;
-    font-size: 15px;
-    color: var(--ink);
-    margin: 0;
-  }
-
-  .spinner-ring {
-    animation: none;
-  }
+.rhythm-progress-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 4px;
 }
 
-.overlay.calmed .breathing-circle {
-  animation: none;
-  transform: scale(0.85);
+.rhythm-progress-dots span {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+  transition: background-color 180ms ease, transform 180ms ease;
 }
 
-/* 3-3-3 Grounding Sequence (Figma Grounding 1-12 + Typing Equal to Speech) */
-.grounding-seq {
-  background: rgba(255, 255, 255, 0.5);
-  border-radius: 22px;
-  padding: 20px 16px;
-  margin-bottom: 18px;
-  text-align: center;
+.rhythm-progress-dots span.filled {
+  background: var(--primary-deep);
+  transform: scale(1.15);
+}
+
+/* Grounding Stage (Figma 62:278 / 68:305 / 69:362 / 69:402 + Multimodal Input) */
+.support-grounding-body {
+  gap: 0;
 }
 
 .seq-progress {
@@ -2353,14 +2480,14 @@ textarea {
   gap: 8px;
   list-style: none;
   padding: 0;
-  margin: 0 0 16px;
+  margin: 0 0 14px;
 }
 
 .seq-progress li {
   width: 44px;
   height: 6px;
   border-radius: 999px;
-  background: rgba(12, 12, 12, 0.2);
+  background: rgba(255, 255, 255, 0.45);
 }
 
 .seq-progress li.on {
@@ -2368,97 +2495,328 @@ textarea {
 }
 
 .seq-progress li.past {
-  background: rgba(0, 96, 200, 0.5);
+  background: rgba(0, 96, 200, 0.55);
 }
 
-.seq-title {
-  font-family: var(--font-display);
-  font-size: 30px;
-  font-weight: 700;
-  margin: 0 0 6px;
-  color: var(--ink);
+.support-grounding-title {
+  font-size: 38px;
+  margin-bottom: 8px;
 }
 
-.seq-prompt {
-  font-size: 16px;
-  color: rgba(12, 12, 12, 0.8);
-  margin: 0 0 16px;
+.support-grounding-prompt {
+  font-size: 22px;
+  max-width: 280px;
+  margin-bottom: 18px;
 }
 
-.seq-sub,
-.seq-done {
-  font-size: 15px;
-  color: rgba(12, 12, 12, 0.78);
-  margin: 0 0 16px;
-}
-
-.seq-slots {
+.grounding-inputs {
+  width: 100%;
+  max-width: 335px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-bottom: 14px;
+  gap: 9px;
+  margin-bottom: 16px;
 }
 
-.seq-input {
+.grounding-slot-input {
   width: 100%;
   padding: 11px 14px;
-  border-radius: var(--radius-md);
-  border: 1.5px solid rgba(40, 143, 255, 0.35);
-  background: rgba(255, 255, 255, 0.88);
-  color: var(--ink);
-  font-size: 15px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.86);
+  color: #000000;
+  font-size: 14.5px;
   text-align: center;
+  box-shadow: 0 2px 6px rgba(0, 56, 122, 0.08);
 }
 
-.seq-input::placeholder {
-  color: var(--ink-muted);
+.grounding-slot-input::placeholder {
+  color: rgba(0, 0, 0, 0.46);
 }
 
-.seq-input:focus {
+.grounding-slot-input:focus {
   outline: none;
   border-color: var(--primary-deep);
   background: #ffffff;
 }
 
-.seq-mic-wrap {
-  margin-bottom: 14px;
+.grounding-mic-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 12px;
 }
 
-.seq-mic {
-  width: 68px;
-  height: 68px;
+.grounding-mic-btn {
+  width: 84px;
+  height: 84px;
   border-radius: 50%;
   border: none;
   background: #ffffff;
-  color: var(--ink);
+  color: #000000;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(0, 56, 122, 0.14);
-  transition: transform 140ms ease, background-color 140ms ease;
+  box-shadow: 0 8px 22px rgba(0, 56, 122, 0.16);
+  transition: transform 150ms ease, background-color 150ms ease, color 150ms ease;
 }
 
-.seq-mic:hover {
+.grounding-mic-btn:hover {
   transform: scale(1.04);
 }
 
-.seq-mic:focus-visible {
+.grounding-mic-btn:focus-visible {
   outline: 3px solid var(--primary-deep);
-  outline-offset: 3px;
+  outline-offset: 4px;
 }
 
-.seq-mic.listening {
+.grounding-mic-btn.listening {
   background: var(--primary-deep);
   color: #ffffff;
 }
 
-.seq-mic-hint {
-  font-size: 13px;
-  color: rgba(12, 12, 12, 0.72);
+.grounding-mic-hint {
+  font-size: 12.5px;
+  color: rgba(0, 0, 0, 0.72);
   margin: 8px 0 0;
 }
 
+.grounding-nudge {
+  width: 100%;
+  max-width: 335px;
+  font-size: 13px;
+  color: var(--primary-deep);
+  background: rgba(255, 255, 255, 0.88);
+  border-radius: 12px;
+  padding: 8px 12px;
+  margin: 0 0 12px;
+}
+
+.grounding-actions {
+  width: 100%;
+  max-width: 246px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.grounding-next-btn {
+  height: 44px;
+  min-height: 44px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+
+/* Finish Stage (Figma 71:426) */
+.support-finish-body {
+  gap: 10px;
+}
+
+.support-finish-sub {
+  font-size: 19px;
+  color: #000000;
+  margin: 0 0 42px;
+}
+
+.support-finish-home-btn {
+  margin-top: 8px;
+}
+
+/* Persistent Bottom Dock: Subtle Contact Status Pill (Figma 342:450) + Cancel */
+.support-bottom-dock {
+  width: 100%;
+  max-width: 344px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.support-log-container {
+  position: relative;
+  width: 100%;
+}
+
+.support-log-drawer {
+  background: rgba(255, 255, 255, 0.96);
+  border-radius: 16px;
+  padding: 10px 14px;
+  margin-bottom: 8px;
+  box-shadow: 0 8px 24px rgba(0, 48, 108, 0.14);
+  text-align: left;
+}
+
+.support-log-history {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+  max-height: 132px;
+  overflow-y: auto;
+}
+
+.support-log-history li {
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(12, 12, 12, 0.84);
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(12, 12, 12, 0.07);
+}
+
+.support-log-history li:last-child {
+  border-bottom: none;
+}
+
+.support-log-history li.is-error {
+  color: var(--danger-ink);
+  font-weight: 500;
+}
+
+.support-log-call-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary-deep);
+  text-decoration: none;
+}
+
+.support-log-call-link:hover {
+  text-decoration: underline;
+}
+
+.support-log-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+/* Exact Figma 342:450 white pill silhouette */
+.support-log-pill {
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.94);
+  color: #000000;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.3px;
+  line-height: 1.3;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(0, 56, 122, 0.1);
+  text-align: left;
+}
+
+.support-log-pill:hover {
+  background: #ffffff;
+}
+
+.support-log-pill.is-error {
+  color: var(--danger-ink);
+}
+
+.support-log-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--primary);
+}
+
+.support-log-dot.live {
+  animation: logPulse 1.8s ease-in-out infinite;
+}
+
+.support-log-dot.done {
+  background: var(--success-ink);
+}
+
+.support-log-dot.error {
+  background: var(--danger-ink);
+}
+
+@keyframes logPulse {
+
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.9);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+.support-log-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.support-log-chevron {
+  font-size: 11px;
+  color: rgba(0, 0, 0, 0.45);
+  flex-shrink: 0;
+}
+
+.support-hotline-chip {
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #eaf7ef;
+  color: var(--success-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  box-shadow: 0 3px 10px rgba(0, 56, 122, 0.1);
+}
+
+.support-hotline-chip:hover {
+  background: #dcf3e5;
+}
+
+.support-cancel-btn {
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(205, 0, 0, 0.22);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--danger-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.support-cancel-btn:hover:not(:disabled) {
+  background: rgba(252, 234, 234, 0.95);
+}
+
+.support-cancel-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+/* Equalizer animation for Grounding listening mic */
 .wave-bar {
   animation: wave 1s ease-in-out infinite;
   transform-origin: center;
@@ -2489,72 +2847,31 @@ textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wave-bar {
+
+  .breath-orb,
+  .breath-orb-in,
+  .breath-orb-out,
+  .breath-orb-hold {
+    transition: none;
+    transform: scale(0.8);
+  }
+
+  .support-reduced-guide {
+    display: block;
+  }
+
+  .rhythm-focus-orb {
+    transition: none;
+    transform: none !important;
+  }
+
+  .support-log-dot.live,
+  .wave-bar,
+  .spinner-ring {
     animation: none;
   }
 
-  .seq-mic {
+  .grounding-mic-btn {
     transition: none;
   }
-}
-
-.seq-nudge {
-  font-size: 13.5px;
-  color: var(--primary-deep);
-  background: rgba(255, 255, 255, 0.85);
-  border-radius: var(--radius-md);
-  padding: 9px 12px;
-  margin: 0 0 12px;
-}
-
-.seq-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.overlay-resources {
-  margin-bottom: 14px;
-  text-align: left;
-}
-
-.live-status {
-  background: rgba(255, 255, 255, 0.55);
-  border-radius: var(--radius-md);
-  padding: 10px 14px;
-  margin-bottom: 16px;
-}
-
-.live-status ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  text-align: left;
-}
-
-.live-status li {
-  font-size: 13.5px;
-  color: var(--ink);
-  padding: 5px 0;
-  border-bottom: 1px solid rgba(12, 12, 12, 0.08);
-}
-
-.live-status li:last-child {
-  border-bottom: none;
-}
-
-.live-status li.status-error {
-  color: var(--danger-ink);
-  font-weight: 500;
-}
-
-.btn-cancel {
-  background: var(--surface);
-  color: var(--danger-ink);
-  border: 1.5px solid rgba(205, 0, 0, 0.25);
-  margin-top: 6px;
-}
-
-.btn-cancel:hover {
-  background: var(--danger-bg);
 }

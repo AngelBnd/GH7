@@ -24,10 +24,13 @@ function GlobalModals() {
       {alert.active && (
         <GroundingOverlay
           calmed={alert.calmed}
+          cancelling={alert.cancelling}
           statusLines={alert.statusLines}
           resources={alert.resources}
           lang={prefs.language}
+          soundEffects={prefs.soundEffects}
           onCancel={alert.cancelAlert}
+          onDismiss={alert.dismissAlert}
         />
       )}
     </>
