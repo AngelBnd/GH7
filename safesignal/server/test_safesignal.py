@@ -49,12 +49,12 @@ def client():
         yield c
 
 
-def signup(client, email="a@example.com", contacts=None, tz="Asia/Jakarta"):
+def signup(client, email="a@example.com", contacts=None, tz="Asia/Jakarta", password="CorrectHorse1!"):
     return client.post(
         "/auth/signup",
         json={
             "email": email,
-            "password": "correct horse battery",
+            "password": password,
             "display_name": "Ana",
             "timezone": tz,
             "contacts": contacts if contacts is not None else [],
@@ -148,7 +148,7 @@ def test_signup_signin_dashboard_roundtrip(client):
 
     r = client.post(
         "/auth/signin",
-        json={"email": "a@example.com", "password": "correct horse battery"},
+        json={"email": "a@example.com", "password": "CorrectHorse1!"},
     )
     assert r.status_code == 200
 
@@ -160,16 +160,47 @@ def test_signup_signin_dashboard_roundtrip(client):
     assert body["resources"]        # resources always present
 
 
-def test_signin_does_not_reveal_whether_email_exists(client):
+def test_signin_returns_specific_error_codes(client):
     signup(client, email="real@example.com")
+
+    bad_email = client.post(
+        "/auth/signin", json={"email": "not-an-email", "password": "CorrectHorse1!"}
+    )
+    assert bad_email.status_code == 422
+    assert bad_email.json()["code"] == "invalid_email"
+
     unknown = client.post(
-        "/auth/signin", json={"email": "nobody@example.com", "password": "whatever12"}
+        "/auth/signin", json={"email": "nobody@example.com", "password": "CorrectHorse1!"}
     )
+    assert unknown.status_code == 401
+    assert unknown.json()["code"] == "account_not_registered"
+
     wrong_pw = client.post(
-        "/auth/signin", json={"email": "real@example.com", "password": "wrongpass12"}
+        "/auth/signin", json={"email": "real@example.com", "password": "WrongPassword1!"}
     )
-    assert unknown.status_code == wrong_pw.status_code == 401
-    assert unknown.json()["detail"] == wrong_pw.json()["detail"]
+    assert wrong_pw.status_code == 401
+    assert wrong_pw.json()["code"] == "incorrect_password"
+
+
+@pytest.mark.parametrize(
+    "weak_pw",
+    [
+        "Ab1!",             # fewer than 8 characters
+        "AllLetters!",      # missing a number
+        "NoSymbol1234",     # missing a symbol
+        "onlyletters",      # missing both number and symbol
+    ],
+)
+def test_signup_rejects_weak_passwords(client, weak_pw):
+    r = signup(client, email="weak@example.com", password=weak_pw)
+    assert r.status_code == 422
+    assert r.json()["code"] == "weak_password"
+
+
+def test_signup_rejects_invalid_email_with_specific_code(client):
+    r = signup(client, email="bad-email")
+    assert r.status_code == 422
+    assert r.json()["code"] == "invalid_email"
 
 
 def test_dashboard_requires_auth(client):
@@ -187,14 +218,17 @@ def test_signup_with_bad_contact_creates_no_account(client):
     assert r.status_code == 422
     # The half-made account must not exist.
     r = client.post(
-        "/auth/signin", json={"email": "a@example.com", "password": "correct horse battery"}
+        "/auth/signin", json={"email": "a@example.com", "password": "CorrectHorse1!"}
     )
     assert r.status_code == 401
+    assert r.json()["code"] == "account_not_registered"
 
 
 def test_duplicate_email_rejected(client):
     signup(client)
-    assert signup(client).status_code == 409
+    dup = signup(client)
+    assert dup.status_code == 409
+    assert dup.json()["code"] == "email_already_registered"
 
 
 def test_signout_revokes_session(client):
@@ -456,8 +490,11 @@ def test_high_copy_admits_the_limit_without_naming_a_stage(client):
         json={"q1": True, "q2": True, "q3": True, "q4": True, "q5": True, "q6": False},
     ).json()
     visible = (r["headline"] + " " + r["body"]).lower()
-    # Says plainly that the app isn't the right tool...
-    assert "isn't a substitute" in visible or "more than safesignal" in visible
+    # Says plainly that the app isn't the right tool (using Selfty branding)...
+    assert "more than selfty is built to hold" in visible
+    assert "isn't a substitute" in visible
+    assert "safesignal" not in visible
+    assert "safe signal" not in visible
     # ...without ever labelling the person.
     for banned in ("high risk", "score", "level", "stage"):
         assert banned not in visible
@@ -481,14 +518,6 @@ def test_assessment_is_once_per_session(client):
     assert client.post(f"/sessions/{sid}/assessment", json=payload).status_code == 409
 
 
-def test_journal_saves_and_edits(client):
-    signup(client)
-    sid = start_session(client)
-    client.post(f"/sessions/{sid}/journal", json={"body": "first"})
-    client.post(f"/sessions/{sid}/journal", json={"body": "second"})
-    assert client.get(f"/sessions/{sid}").json()["journal"] == "second"
-
-
 def test_user_a_gets_404_not_403_on_user_b_session(client):
     """An IDOR here leaks someone's suicidality assessment. 403 would confirm
     the session exists; 404 must not."""
@@ -499,7 +528,6 @@ def test_user_a_gets_404_not_403_on_user_b_session(client):
 
     signup(client, email="a@example.com")
     assert client.get(f"/sessions/{sid_b}").status_code == 404
-    assert client.post(f"/sessions/{sid_b}/journal", json={"body": "x"}).status_code == 404
     assert (
         client.post(
             f"/sessions/{sid_b}/assessment", json={"q1": False, "q2": False, "q6": False}
@@ -586,25 +614,20 @@ def test_health(client):
 
 def test_delete_me_purges_everything(client):
     signup(client, contacts=[{"label": "Sister", "phone": "08123456789"}])
+    client.post("/pre-assessment", json={"q1": False, "q2": False, "q6": False})
     sid = start_session(client)
     client.post(f"/sessions/{sid}/assessment", json={"q1": True, "q2": False, "q6": False})
-    client.post(f"/sessions/{sid}/journal", json={"body": "private"})
 
     assert client.delete("/me").status_code == 200
 
-    from db import Assessment, JournalEntry, TrustedContact, User
+    from db import Assessment, PreAssessment, TrustedContact, User
 
     with SessionLocal() as db:
         assert db.query(User).count() == 0
         assert db.query(TrustedContact).count() == 0
+        assert db.query(PreAssessment).count() == 0
         assert db.query(CheckInSession).count() == 0
         assert db.query(Assessment).count() == 0
-        assert db.query(JournalEntry).count() == 0
-
-    # ...and the audit log no longer names them.
-    log = main.EVENTS_LOG
-    if log.exists():
-        assert "private" not in log.read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -681,4 +704,141 @@ def test_profile_update_and_timezone_validation(client):
 
     bad = client.patch("/me", json={"timezone": "Mars/Olympus"})
     assert bad.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# Pre-assessment onboarding & Selfty branding
+# ---------------------------------------------------------------------------
+
+def test_pre_assessment_onboarding_separate_from_daily_checkin(client):
+    res = signup(client, email="onboard@example.com")
+    assert res.status_code == 200
+    assert res.json()["user"]["pre_assessment_completed"] is False
+    assert client.get("/me").json()["pre_assessment_completed"] is False
+    assert client.get("/pre-assessment").json()["completed"] is False
+
+    # Completing pre-assessment marks the account onboarded and returns calm copy.
+    sub = client.post(
+        "/pre-assessment",
+        json={"q1": False, "q2": False, "q6": False},
+    )
+    assert sub.status_code == 200
+    body = sub.json()
+    assert body["stage"] == "none"
+    assert body["pre_assessment_completed"] is True
+    assert body["already_completed"] is False
+    assert body["resources"][0]["tel"] == "119"
+
+    # Re-submitting is idempotent.
+    again = client.post(
+        "/pre-assessment",
+        json={"q1": False, "q2": False, "q6": False},
+    )
+    assert again.status_code == 200
+    assert again.json()["already_completed"] is True
+
+    # /me and /dashboard reflect completion, AND daily /checkin/today is still available.
+    assert client.get("/me").json()["pre_assessment_completed"] is True
+    assert client.get("/dashboard").json()["user"]["pre_assessment_completed"] is True
+    assert client.get("/checkin/today").json()["status"] == "available"
+
+
+def test_user_facing_server_copy_uses_selfty_branding():
+    from assessment import RESULT_COPY
+
+    for stage, entry in RESULT_COPY.items():
+        combined = f"{entry['headline']} {entry['body']}".lower()
+        assert "safesignal" not in combined, f"Found SafeSignal in RESULT_COPY[{stage}]"
+        assert "safe signal" not in combined, f"Found Safe Signal in RESULT_COPY[{stage}]"
+    assert "selfty" in RESULT_COPY["high"]["body"].lower()
+    assert "safesignal" not in main.VOICE_MESSAGE.lower()
+    assert "safe signal" not in main.VOICE_MESSAGE.lower()
+    assert "safesignal" not in main.SMS_MESSAGE.lower()
+    assert "safe signal" not in main.SMS_MESSAGE.lower()
+    assert "selfty" in main.VOICE_MESSAGE.lower()
+    assert "selfty" in main.SMS_MESSAGE.lower()
+
+
+def test_complete_profile_saves_display_name_and_normalizes_phone(client):
+    res = signup(client, email="complete@example.com")
+    assert res.status_code == 200
+    assert res.json()["user"]["profile_completed"] is False
+    assert res.json()["user"]["phone_number"] is None
+
+    # Complete Profile via PATCH /me (Indonesian local format & +62 format)
+    upd = client.patch(
+        "/me",
+        json={"display_name": "Alvina", "phone_number": "0812 3456 7890"},
+    )
+    assert upd.status_code == 200
+    body = upd.json()
+    assert body["display_name"] == "Alvina"
+    assert body["phone_number"] == "+6281234567890"
+    assert body["profile_completed"] is True
+
+    # Persists across /me and /dashboard
+    assert client.get("/me").json()["phone_number"] == "+6281234567890"
+    assert client.get("/me").json()["profile_completed"] is True
+    dash = client.get("/dashboard").json()
+    assert dash["user"]["display_name"] == "Alvina"
+    assert dash["user"]["phone_number"] == "+6281234567890"
+    assert dash["user"]["profile_completed"] is True
+
+
+def test_complete_profile_rejects_invalid_phone_and_blank_name(client):
+    signup(client, email="badprof@example.com")
+
+    bad_phone = client.patch(
+        "/me", json={"display_name": "Alvina", "phone_number": "not-a-phone"}
+    )
+    assert bad_phone.status_code == 422
+
+    short_phone = client.patch(
+        "/me", json={"display_name": "Alvina", "phone_number": "123"}
+    )
+    assert short_phone.status_code == 422
+
+    blank_name = client.patch(
+        "/me", json={"display_name": "   ", "phone_number": "08123456789"}
+    )
+    assert blank_name.status_code == 422
+
+    # Profile remains incomplete after rejected updates
+    assert client.get("/me").json()["profile_completed"] is False
+
+
+def test_profile_update_rejects_blank_phone_number(client):
+    signup(client, email="blankphone@example.com")
+    ok = client.patch(
+        "/me", json={"display_name": "Alvina", "phone_number": "08123456789"}
+    )
+    assert ok.status_code == 200
+    assert ok.json()["phone_number"] == "+628123456789"
+
+    # Blank / whitespace phone number must be rejected and preserve existing number
+    for blank in ("", "   "):
+        r = client.patch("/me", json={"display_name": "Alvina", "phone_number": blank})
+        assert r.status_code == 422
+    assert client.get("/me").json()["phone_number"] == "+628123456789"
+
+
+def test_profile_includes_active_subscription_metadata(client):
+    res = signup(client, email="sub@example.com")
+    assert res.status_code == 200
+    sub = res.json()["user"]["subscription"]
+    assert sub["status"] == "active"
+    assert sub["is_active"] is True
+    assert sub["plan_name"] == "Selfty Basic"
+    assert sub["billing_cycle"] == "Monthly Plan"
+
+    member_since = date.fromisoformat(sub["member_since"])
+    next_billing = date.fromisoformat(sub["next_billing_date"])
+    assert next_billing > member_since
+
+    # Consistent across /me and /dashboard
+    assert client.get("/me").json()["subscription"] == sub
+    assert client.get("/dashboard").json()["user"]["subscription"] == sub
+
+
+
 

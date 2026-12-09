@@ -12,6 +12,7 @@ import { Link } from "react-router-dom";
 import MobileShell from "../components/MobileShell";
 import {
   BookmarkAddIcon,
+  CloseIcon,
   DragHandleIcon,
   EditIcon,
   MoreVerticalIcon,
@@ -104,13 +105,13 @@ export default function Contacts() {
 
   const filtered = query.trim()
     ? contacts.filter((c) => {
-        const q = query.trim().toLowerCase();
-        return (
-          c.label.toLowerCase().includes(q) ||
-          (c.relation || "").toLowerCase().includes(q) ||
-          c.phone_e164.toLowerCase().includes(q)
-        );
-      })
+      const q = query.trim().toLowerCase();
+      return (
+        c.label.toLowerCase().includes(q) ||
+        (c.relation || "").toLowerCase().includes(q) ||
+        c.phone_e164.toLowerCase().includes(q)
+      );
+    })
     : contacts;
 
   const hotline = DEFAULT_RESOURCES[0];
@@ -169,14 +170,39 @@ export default function Contacts() {
       {searchOpen && !reordering && (
         <div className="search-bar-wrap">
           <div className="selfty-input-wrap">
+            <span
+              style={{
+                display: "inline-flex",
+                paddingLeft: 14,
+                color: "rgba(12, 12, 12, 0.48)",
+              }}
+              aria-hidden="true"
+            >
+              <SearchIcon size={16} />
+            </span>
             <input
               className="selfty-input"
-              type="search"
+              type="text"
               placeholder="Search by name, relation, or phone…"
+              aria-label="Search contacts"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               autoFocus
             />
+            <button
+              type="button"
+              className="selfty-eye-btn"
+              aria-label={query ? "Clear search" : "Close search"}
+              onClick={() => {
+                if (query) {
+                  setQuery("");
+                } else {
+                  setSearchOpen(false);
+                }
+              }}
+            >
+              <CloseIcon size={17} />
+            </button>
           </div>
         </div>
       )}
@@ -380,7 +406,13 @@ export default function Contacts() {
             </li>
           </ol>
 
-          {contacts.length === 0 && (
+          {query.trim() && filtered.length === 0 && (
+            <p className="fine-print" style={{ textAlign: "center", marginTop: 14 }}>
+              No contacts match “{query.trim()}”.
+            </p>
+          )}
+
+          {contacts.length === 0 && !query.trim() && (
             <p className="fine-print" style={{ textAlign: "center", marginTop: 18 }}>
               You haven't added a personal trusted contact yet. Tap{" "}
               <strong>+</strong> above anytime, or rely on the crisis hotline.

@@ -1,10 +1,10 @@
-"""SafeSignal database models.
+"""Selfty database models.
 
 SQLite via SQLAlchemy 2.x. This file holds sensitive health data — C-SSRS
-responses about suicidal ideation and free-text journals, tied to identified
-people. See PROMPT-accounts-and-checkins.md flag 4: encryption at rest,
-retention, and jurisdiction (Indonesia PDP Law UU 27/2022) are open questions
-for a human. Nothing here is encrypted at rest in v1.
+responses about suicidal ideation, tied to identified people. See
+PROMPT-accounts-and-checkins.md flag 4: encryption at rest, retention, and
+jurisdiction (Indonesia PDP Law UU 27/2022) are open questions for a human.
+Nothing here is encrypted at rest in v1.
 """
 
 from __future__ import annotations
@@ -56,7 +56,10 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     display_name: Mapped[str] = mapped_column(String(80))
+    phone_number: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Jakarta")
+    profile_completed: Mapped[bool] = mapped_column(Boolean, default=False)
+    pre_assessment_completed: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
@@ -138,9 +141,20 @@ class CheckInSession(Base):
     )
     local_date: Mapped[date] = mapped_column(Date)
     started_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-    # Set when the assessment is submitted. The journal is optional and may be
-    # added or edited afterwards without changing this.
+    # Set when the daily check-in assessment is submitted.
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class PreAssessment(Base):
+    __tablename__ = "pre_assessments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    answers: Mapped[dict] = mapped_column(JSON)
+    risk_stage: Mapped[str] = mapped_column(String(16))
+    completed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class Assessment(Base):
@@ -153,20 +167,6 @@ class Assessment(Base):
     answers: Mapped[dict] = mapped_column(JSON)
     risk_stage: Mapped[str] = mapped_column(String(16))
     computed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-
-
-class JournalEntry(Base):
-    __tablename__ = "journal_entries"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    session_id: Mapped[int] = mapped_column(
-        ForeignKey("check_in_sessions.id", ondelete="CASCADE"), unique=True, index=True
-    )
-    # The user's own words. Never analyzed, scored, or classified — stored and
-    # shown back to them, nothing else.
-    body: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
 
 def init_db() -> None:
@@ -187,17 +187,43 @@ def init_db() -> None:
 
     Base.metadata.create_all(engine)
 
-    # Lightweight backward-compatible upgrade for existing SQLite files created
-    # before `trusted_contacts.relation` existed.
+    # Lightweight backward-compatible upgrades for existing SQLite files.
     if engine.dialect.name == "sqlite":
         from sqlalchemy import text
 
         with engine.begin() as conn:
-            cols = {
+            contact_cols = {
                 row[1]
                 for row in conn.execute(text("PRAGMA table_info(trusted_contacts)")).all()
             }
-            if "relation" not in cols:
+            if "relation" not in contact_cols:
                 conn.execute(
                     text("ALTER TABLE trusted_contacts ADD COLUMN relation VARCHAR(60)")
+                )
+
+            user_cols = {
+                row[1]
+                for row in conn.execute(text("PRAGMA table_info(users)")).all()
+            }
+            if "phone_number" not in user_cols:
+                conn.execute(
+                    text("ALTER TABLE users ADD COLUMN phone_number VARCHAR(20)")
+                )
+            if "profile_completed" not in user_cols:
+                # Existing accounts created before Complete Profile onboarding
+                # default to completed=1 so they aren't pushed back into onboarding.
+                conn.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN profile_completed "
+                        "BOOLEAN NOT NULL DEFAULT 1"
+                    )
+                )
+            if "pre_assessment_completed" not in user_cols:
+                # Existing accounts created before pre-assessment onboarding existed
+                # default to completed=1 so they aren't trapped in first-time onboarding.
+                conn.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN pre_assessment_completed "
+                        "BOOLEAN NOT NULL DEFAULT 1"
+                    )
                 )

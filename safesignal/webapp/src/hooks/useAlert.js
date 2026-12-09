@@ -1,10 +1,13 @@
 /* The alert flow.
  *
- * Priority order, unchanged from the vanilla implementation:
- *   1. Show the grounding overlay INSTANTLY — never wait on the network, the
- *      server, or geolocation.
+ * Priority order:
+ *   1. Show the calming support overlay INSTANTLY — never wait on the network,
+ *      the server, or geolocation.
  *   2. In parallel, notify /trigger (which places the Twilio call + SMS) and
- *      stream live status back over /ws.
+ *      stream live status back over /ws into the subtle status pill.
+ *   3. Cancel cleanly at any stage (Breathing, Rhythm, Grounding, Finish):
+ *      stops retry loops, WebSocket reconnect timers, wake lock, and sends
+ *      POST /cancel to halt backend escalation.
  *
  * This module deliberately imports nothing from api.js — the crisis path must
  * not depend on the account layer.
@@ -48,14 +51,18 @@ function getLocationQuickly() {
 export function useAlert() {
   const [active, setActive] = useState(false);
   const [calmed, setCalmed] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [statusLines, setStatusLines] = useState([]);
   const [resources, setResources] = useState(DEFAULT_RESOURCES);
 
   // Refs, not state: the async paths below read these after awaits, where a
   // stale closure over state would silently do the wrong thing.
   const activeRef = useRef(false);
+  const cancellingRef = useRef(false);
   const alertIdRef = useRef(null);
   const wsRef = useRef(null);
+  const wsRetryTimerRef = useRef(null);
+  const closeTimerRef = useRef(null);
   const wakeLockRef = useRef(null);
 
   const addStatusLine = useCallback((text, isError = false) => {
@@ -81,8 +88,14 @@ export function useAlert() {
 
   // --- Live status socket -------------------------------------------------
   const closeStatusSocket = useCallback(() => {
+    if (wsRetryTimerRef.current) {
+      clearTimeout(wsRetryTimerRef.current);
+      wsRetryTimerRef.current = null;
+    }
     if (wsRef.current) {
       wsRef.current.onclose = null;
+      wsRef.current.onerror = null;
+      wsRef.current.onmessage = null;
       try {
         wsRef.current.close();
       } catch {
@@ -100,7 +113,9 @@ export function useAlert() {
       ws.onmessage = (event) => addStatusLine(event.data);
       ws.onclose = () => {
         // Keep listening while the alert is live; the server may come back.
-        if (activeRef.current) setTimeout(openStatusSocket, 3000);
+        if (activeRef.current) {
+          wsRetryTimerRef.current = setTimeout(openStatusSocket, 3000);
+        }
       };
       ws.onerror = () => ws.close();
     } catch (err) {
@@ -133,8 +148,6 @@ export function useAlert() {
             body: JSON.stringify(payload),
           });
           if (res.ok) {
-            // Refresh the on-screen number if the server has a newer one; the
-            // baked-in default already rendered, so this is a nicety.
             try {
               const data = await res.json();
               if (data?.resources?.length) setResources(data.resources);
@@ -146,10 +159,10 @@ export function useAlert() {
           throw new Error(`HTTP ${res.status}`);
         } catch (err) {
           console.warn(`/trigger attempt ${attempt} failed:`, err.message);
+          if (!activeRef.current) return;
           if (attempt === TRIGGER_FETCH_RETRIES) {
             addStatusLine(
-              "Couldn't reach the alert service. The grounding steps above " +
-                "still work — and if you can, call someone you trust directly.",
+              "Offline mode — exercises still work, or call 119 anytime.",
               true
             );
           } else {
@@ -161,20 +174,28 @@ export function useAlert() {
     [addStatusLine]
   );
 
-  // --- Start / cancel -----------------------------------------------------
+  // --- Start / cancel / dismiss -------------------------------------------
   const startAlert = useCallback(
     (source) => {
       if (activeRef.current) return; // debounce: an alert is already running
-      activeRef.current = true;
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
 
+      activeRef.current = true;
+      cancellingRef.current = false;
       alertIdRef.current = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-      // 1. Grounding UI first. React flushes this before paint; nothing below
+      // 1. Calming UI first. React flushes this before paint; nothing below
       //    is awaited before it renders.
       setActive(true);
       setCalmed(false);
+      setCancelling(false);
       setResources(DEFAULT_RESOURCES);
-      setStatusLines([{ text: "Starting to reach your contact…", isError: false }]);
+      setStatusLines([
+        { text: "Reaching out to your emergency contact…", isError: false },
+      ]);
 
       // 2. Everything else in parallel; none of it can block the overlay.
       acquireWakeLock();
@@ -185,9 +206,15 @@ export function useAlert() {
   );
 
   const cancelAlert = useCallback(async () => {
+    if (cancellingRef.current) return;
+    cancellingRef.current = true;
     activeRef.current = false;
-    setCalmed(true); // halts the breathing animation
-    addStatusLine("Cancelling the alert…");
+    setCalmed(true);
+    setCancelling(true);
+    addStatusLine("Cancelling alert…");
+
+    releaseWakeLock();
+    closeStatusSocket();
 
     try {
       const res = await fetch(SERVER_CANCEL_URL, {
@@ -196,20 +223,38 @@ export function useAlert() {
         body: JSON.stringify({ alert_id: alertIdRef.current }),
       });
       addStatusLine(
-        res.ok ? "Alert cancelled." : "Cancel didn't reach the server.",
+        res.ok ? "Glad you feel safe — alert cancelled." : "Cancel didn't reach the server.",
         !res.ok
       );
     } catch {
       addStatusLine(
-        "Couldn't reach the server to cancel — your contact may still get a message.",
+        "Couldn't reach server to cancel — your contact may still check in.",
         true
       );
     }
 
+    closeTimerRef.current = setTimeout(() => {
+      setActive(false);
+      setCancelling(false);
+      cancellingRef.current = false;
+      closeTimerRef.current = null;
+    }, 650);
+  }, [addStatusLine, releaseWakeLock, closeStatusSocket]);
+
+  // Close the overlay cleanly after finishing the sequence without cancelling
+  // an already-sent emergency notification.
+  const dismissAlert = useCallback(() => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    activeRef.current = false;
+    cancellingRef.current = false;
     releaseWakeLock();
     closeStatusSocket();
-    setTimeout(() => setActive(false), 1600);
-  }, [addStatusLine, releaseWakeLock, closeStatusSocket]);
+    setActive(false);
+    setCancelling(false);
+  }, [releaseWakeLock, closeStatusSocket]);
 
   // Wake locks are released automatically when the tab is hidden; re-acquire
   // when the user comes back mid-alert.
@@ -223,10 +268,23 @@ export function useAlert() {
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [acquireWakeLock]);
 
-  useEffect(() => () => {
-    closeStatusSocket();
-    releaseWakeLock();
-  }, [closeStatusSocket, releaseWakeLock]);
+  useEffect(
+    () => () => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+      closeStatusSocket();
+      releaseWakeLock();
+    },
+    [closeStatusSocket, releaseWakeLock]
+  );
 
-  return { active, calmed, statusLines, resources, startAlert, cancelAlert };
+  return {
+    active,
+    calmed,
+    cancelling,
+    statusLines,
+    resources,
+    startAlert,
+    cancelAlert,
+    dismissAlert,
+  };
 }

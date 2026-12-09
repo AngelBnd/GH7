@@ -461,3 +461,15 @@ export function AppleIcon({ size = 21 }) {
     </svg>
   );
 }
+
+/* Active subscriber star badge (Figma Profile 62:79 / node 337:441). */
+export function StarBadgeIcon({ size = 17, color = "#FFE082" }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 2.4l2.86 5.8 6.4.93-4.63 4.51 1.09 6.37L12 17l-5.72 3.01 1.09-6.37L2.74 9.13l6.4-.93L12 2.4Z"
+        fill={color}
+      />
+    </svg>
+  );
+}

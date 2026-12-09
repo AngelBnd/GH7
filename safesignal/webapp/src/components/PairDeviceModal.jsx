@@ -1,10 +1,11 @@
-/* Selfty Ring BLE pairing bottom sheet (Figma Pair Device 228:596).
+/* Selfty Ring Pair / Search bottom sheet — aligned with Figma node 228:596:
+ *   - Searching... (228:597..630): animated magnifying glass scan + Cancel pill
+ *   - Found!       (228:788):      Selfty Ring visual + device name/id + Connect & Cancel
+ *   - Loading...   (233:1231):     spinner ring + Cancel
+ *   - Connected!   (233:919):      Ring visual + Battery/Connection pills + Ok button
  *
- * Honest Web Bluetooth state machine:
- *   - Browser does NOT support Web Bluetooth -> clear fallback guidance.
- *   - Disconnected -> instructions + Connect button invoking native BLE chooser.
- *   - Connecting -> Loading spinner + live status.
- *   - Connected -> Ring visual, real device name, battery & disconnect option.
+ * Includes honest fallbacks for unsupported browsers (Safari/iOS) and when the
+ * user cancels the native Web Bluetooth device picker.
  */
 
 import { useEffect } from "react";
@@ -15,15 +16,29 @@ export default function PairDeviceModal() {
   const { ble, pairModalOpen, closePairModal } = useApp();
 
   useEffect(() => {
-    if (!pairModalOpen) return;
+    if (!pairModalOpen) return undefined;
     const onKey = (e) => {
-      if (e.key === "Escape") closePairModal();
+      if (e.key === "Escape") {
+        ble.cancelPairing();
+        closePairModal();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pairModalOpen, closePairModal]);
+  }, [pairModalOpen, ble, closePairModal]);
 
   if (!pairModalOpen) return null;
+
+  function handleCancel() {
+    ble.cancelPairing();
+    closePairModal();
+  }
+
+  const stage = !ble.supported
+    ? "unsupported"
+    : ble.connected
+      ? "connected"
+      : ble.pairStage;
 
   return (
     <div
@@ -32,14 +47,14 @@ export default function PairDeviceModal() {
       aria-modal="true"
       aria-label="Pair Selfty Ring"
       onClick={(e) => {
-        if (e.target === e.currentTarget) closePairModal();
+        if (e.target === e.currentTarget) handleCancel();
       }}
     >
-      <div className="sheet-panel">
+      <div className="sheet-panel sheet-panel-figma">
         <div className="sheet-handle" aria-hidden="true" />
 
-        {!ble.supported ? (
-          <>
+        {stage === "unsupported" && (
+          <div className="sheet-stage">
             <h2 className="sheet-title">Bluetooth Unavailable</h2>
             <p className="sheet-sub">
               Web Bluetooth works in Chrome or Edge on desktop and Android. It is
@@ -51,28 +66,136 @@ export default function PairDeviceModal() {
               className="sheet-ring-visual"
             />
             <p className="sheet-sub">
-              You can still tap <strong>I'd like support now</strong> on the Home
-              screen anytime — it triggers the same instant grounding and alert.
+              You can still tap <strong>I’d like support now</strong> on Home
+              anytime for instant grounding and support.
             </p>
-            <button type="button" className="btn btn-primary" onClick={closePairModal}>
-              Got it
-            </button>
-          </>
-        ) : ble.connecting ? (
-          <>
-            <h2 className="sheet-title">Loading…</h2>
-            <p className="sheet-sub">{ble.status.text}</p>
-            <div className="spinner-ring" role="status" aria-label="Connecting to ring" />
-            <button
-              type="button"
-              className="btn btn-danger-soft"
-              onClick={closePairModal}
-            >
-              Cancel
-            </button>
-          </>
-        ) : ble.connected ? (
-          <>
+            <div className="sheet-actions">
+              <button
+                type="button"
+                className="btn btn-danger-soft sheet-pill-btn"
+                onClick={handleCancel}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {(stage === "searching" || stage === "idle") && (
+          <div className="sheet-stage">
+            <h2 className="sheet-title">Searching...</h2>
+            <div className="search-scan-stage" role="status" aria-label="Searching for Selfty Ring">
+              <img
+                src="/assets/search-magnifier.png"
+                alt=""
+                className="search-magnifier-img"
+              />
+            </div>
+            <div className="sheet-actions">
+              <button
+                type="button"
+                className="btn btn-danger-soft sheet-pill-btn"
+                onClick={handleCancel}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {(stage === "cancelled" || stage === "error") && (
+          <div className="sheet-stage">
+            <h2 className="sheet-title">
+              {stage === "error" ? "Couldn't Connect" : "Searching..."}
+            </h2>
+            <p className="sheet-sub">
+              {stage === "error"
+                ? "We couldn't complete pairing with your Selfty Ring. Keep it nearby and try again."
+                : "No Selfty Ring was selected. Make sure your ring is powered on nearby."}
+            </p>
+            <div className="search-scan-stage search-scan-stage-compact">
+              <img
+                src="/assets/search-magnifier.png"
+                alt=""
+                className="search-magnifier-static"
+              />
+            </div>
+            <div className="sheet-actions">
+              <button
+                type="button"
+                className="btn btn-success-soft sheet-pill-btn"
+                onClick={() => ble.scan()}
+              >
+                Search Again
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger-soft sheet-pill-btn"
+                onClick={handleCancel}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {stage === "found" && (
+          <div className="sheet-stage">
+            <h2 className="sheet-title">Found!</h2>
+            <img
+              src="/assets/selfty-ring.png"
+              alt="Found Selfty Ring"
+              className="sheet-ring-visual sheet-ring-visual-lg"
+            />
+            <p className="sheet-device-name">
+              {ble.deviceInfo.name || "Selfty Ring"}
+            </p>
+            <p className="sheet-device-id">
+              {ble.deviceInfo.id ? ble.deviceInfo.id.slice(0, 16) : "BLE Device Ready"}
+            </p>
+            <div className="sheet-actions">
+              <button
+                type="button"
+                className="btn btn-success-soft sheet-pill-btn"
+                onClick={() => ble.connectSelected()}
+              >
+                Connect
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger-soft sheet-pill-btn"
+                onClick={handleCancel}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {stage === "loading" && (
+          <div className="sheet-stage">
+            <h2 className="sheet-title">Loading...</h2>
+            <div className="sheet-spinner-stage">
+              <div
+                className="spinner-ring"
+                role="status"
+                aria-label="Connecting to Selfty Ring"
+              />
+            </div>
+            <div className="sheet-actions">
+              <button
+                type="button"
+                className="btn btn-danger-soft sheet-pill-btn"
+                onClick={handleCancel}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {stage === "connected" && (
+          <div className="sheet-stage">
             <h2 className="sheet-title">Connected!</h2>
             <p className="sheet-sub">
               Your Selfty Ring is now successfully connected and ready to use
@@ -82,10 +205,12 @@ export default function PairDeviceModal() {
               alt="Connected Selfty Ring"
               className="sheet-ring-visual"
             />
-            <p className="sheet-device-name">{ble.deviceInfo.name || "Selfty Ring"}</p>
-            {ble.deviceInfo.id && (
-              <p className="sheet-device-id">{ble.deviceInfo.id.slice(0, 16)}</p>
-            )}
+            <p className="sheet-device-name">
+              {ble.deviceInfo.name || "Selfty Ring"}
+            </p>
+            <p className="sheet-device-id">
+              {ble.deviceInfo.id ? ble.deviceInfo.id.slice(0, 16) : "BLE Connected"}
+            </p>
 
             <div className="sheet-stat-list">
               <div className="sheet-stat-pill">
@@ -93,15 +218,15 @@ export default function PairDeviceModal() {
                 <div>
                   <span className="sheet-stat-label">Battery Status</span>
                   <span className="sheet-stat-val">
-                    {ble.battery !== null ? `${ble.battery}%` : "Available when reported"}
+                    {ble.battery !== null ? `${ble.battery}%` : "Ready"}
                   </span>
                 </div>
               </div>
               <div className="sheet-stat-pill">
                 <PinIcon size={22} />
                 <div>
-                  <span className="sheet-stat-label">Trigger</span>
-                  <span className="sheet-stat-val">Double-press anytime</span>
+                  <span className="sheet-stat-label">Status</span>
+                  <span className="sheet-stat-val">Double-press ready</span>
                 </div>
               </div>
             </div>
@@ -112,13 +237,17 @@ export default function PairDeviceModal() {
               </p>
             )}
 
-            <div className="stack">
-              <button type="button" className="btn btn-primary" onClick={closePairModal}>
+            <div className="sheet-actions">
+              <button
+                type="button"
+                className="btn btn-primary sheet-pill-btn"
+                onClick={closePairModal}
+              >
                 Ok
               </button>
               <button
                 type="button"
-                className="btn btn-danger-soft"
+                className="btn btn-quiet btn-sm"
                 onClick={() => {
                   ble.disconnect();
                   closePairModal();
@@ -127,38 +256,7 @@ export default function PairDeviceModal() {
                 Disconnect Ring
               </button>
             </div>
-          </>
-        ) : (
-          <>
-            <h2 className="sheet-title">Pair Selfty Ring</h2>
-            <p className="sheet-sub">
-              Keep your ring powered on nearby, then tap Connect to choose it from
-              your browser's Bluetooth list.
-            </p>
-            <img
-              src="/assets/selfty-ring.png"
-              alt="Selfty Ring"
-              className="sheet-ring-visual"
-            />
-            <p className="sheet-device-name">Selfty Ring</p>
-            <p className="sheet-device-id">{ble.status.text}</p>
-            <div className="stack">
-              <button
-                type="button"
-                className="btn btn-success-soft"
-                onClick={() => ble.pair()}
-              >
-                {ble.everConnected ? "Reconnect" : "Connect"}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger-soft"
-                onClick={closePairModal}
-              >
-                Cancel
-              </button>
-            </div>
-          </>
+          </div>
         )}
       </div>
     </div>

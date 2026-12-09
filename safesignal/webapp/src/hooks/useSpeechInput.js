@@ -7,7 +7,7 @@
  * control. Consequences:
  *   * Speech is strictly OPTIONAL. Typing is always available and always
  *     equal — never make the mic the only way forward.
- *   * Grounding answers are never sent to the SafeSignal server and never
+ *   * Grounding answers are never sent to the Selfty server and never
  *     stored. They live in component state and die with the overlay.
  *   * This is worth surfacing to the user in plain language before they press
  *     the mic (see GroundingSequence.jsx).
@@ -39,11 +39,13 @@ export function useSpeechInput({ onTranscript, lang }) {
   const stop = useCallback(() => {
     if (recognitionRef.current) {
       try {
-        recognitionRef.current.stop();
+        recognitionRef.current.abort();
       } catch {
         /* already stopped */
       }
+      recognitionRef.current = null;
     }
+    setListening(false);
   }, []);
 
   const start = useCallback(() => {

@@ -1,8 +1,13 @@
 /* Web Bluetooth pairing + reconnect for the physical Selfty Ring button.
  *
+ * Supports the 4-stage Figma Pair Device flow (node 228:596):
+ *   1. scan()            -> "searching" -> native chooser -> "found"
+ *   2. connectSelected() -> "loading"   -> GATT connect   -> "connected"
+ *   3. cancelPairing()   -> cleanly returns to idle / connected
+ *   4. disconnect()      -> manual disconnect
+ *
  * Hard constraint: Web Bluetooth only exists in Chrome/Edge on desktop and
- * Android. There is no Safari/iOS support and no polyfill. Callers surface
- * `supported === false` in the UI rather than trying to work around it.
+ * Android. There is no Safari/iOS support and no polyfill.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -23,6 +28,9 @@ export function useBleButton(onTrigger) {
     text: "Not connected",
     kind: "disconnected",
   });
+  const [pairStage, setPairStage] = useState("idle");
+  // "idle" | "searching" | "found" | "loading" | "connected" | "cancelled" | "error"
+
   const [battery, setBattery] = useState(null);
   const [everConnected, setEverConnected] = useState(false);
   const [deviceInfo, setDeviceInfo] = useState({ name: null, id: null });
@@ -31,6 +39,7 @@ export function useBleButton(onTrigger) {
   const reconnectDelayRef = useRef(1000);
   const reconnectingRef = useRef(false);
   const manualDisconnectRef = useRef(false);
+  const listenerBoundRef = useRef(false);
 
   // Keep the latest callback without re-subscribing the BLE listener.
   const onTriggerRef = useRef(onTrigger);
@@ -42,7 +51,17 @@ export function useBleButton(onTrigger) {
 
   const connectGatt = useCallback(async () => {
     setStatus({ text: "Connecting…", kind: "connecting" });
+    setPairStage("loading");
+
     const server = await deviceRef.current.gatt.connect();
+    if (manualDisconnectRef.current || !deviceRef.current) {
+      try {
+        if (server?.connected) server.disconnect();
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
     const service = await server.getPrimaryService(SERVICE_UUID);
 
     const triggerChar = await service.getCharacteristic(TRIGGER_CHAR_UUID);
@@ -71,6 +90,7 @@ export function useBleButton(onTrigger) {
       name: deviceRef.current?.name || "Selfty Ring",
       id: deviceRef.current?.id || null,
     });
+    setPairStage("connected");
     setStatus({
       text: "Connected — double-press the button anytime",
       kind: "connected",
@@ -101,41 +121,86 @@ export function useBleButton(onTrigger) {
     }, reconnectDelayRef.current);
   }, [connectGatt]);
 
-  const pair = useCallback(async () => {
+  // Step 1: Discover / choose a BLE ring -> lands on "found" (Figma 228:788).
+  const scan = useCallback(async () => {
     if (!supported) return false;
     manualDisconnectRef.current = false;
+    setPairStage("searching");
+    setStatus({ text: "Searching…", kind: "connecting" });
     try {
-      setStatus({ text: "Choosing device…", kind: "connecting" });
       const device = await navigator.bluetooth.requestDevice({
         filters: [{ services: [SERVICE_UUID] }],
       });
+      if (manualDisconnectRef.current) return false;
       deviceRef.current = device;
+      listenerBoundRef.current = false;
       setDeviceInfo({
         name: device.name || "Selfty Ring",
         id: device.id || null,
       });
-      device.addEventListener("gattserverdisconnected", () => {
-        if (manualDisconnectRef.current) return;
-        setStatus({ text: "Connection lost — reconnecting…", kind: "connecting" });
-        scheduleReconnect();
-      });
-      await connectGatt();
+      setPairStage("found");
+      setStatus({ text: "Ring found — ready to connect", kind: "connecting" });
       return true;
     } catch (err) {
-      // NotFoundError = user dismissed the chooser; not a failure worth alarm.
+      if (manualDisconnectRef.current) return false;
       if (err.name === "NotFoundError") {
+        setPairStage("cancelled");
         setStatus({ text: "Not connected", kind: "disconnected" });
       } else {
-        console.error("Pairing failed:", err);
-        setStatus({ text: "Couldn't connect — try again", kind: "disconnected" });
+        console.error("Device scan failed:", err);
+        setPairStage("error");
+        setStatus({ text: "Couldn't search — try again", kind: "disconnected" });
       }
       return false;
     }
-  }, [supported, connectGatt, scheduleReconnect]);
+  }, [supported]);
+
+  // Step 2: Connect GATT on the discovered ring ("loading" -> "connected").
+  const connectSelected = useCallback(async () => {
+    if (!deviceRef.current) return false;
+    manualDisconnectRef.current = false;
+    try {
+      if (!listenerBoundRef.current) {
+        listenerBoundRef.current = true;
+        deviceRef.current.addEventListener("gattserverdisconnected", () => {
+          if (manualDisconnectRef.current) return;
+          setStatus({ text: "Connection lost — reconnecting…", kind: "connecting" });
+          setPairStage("loading");
+          scheduleReconnect();
+        });
+      }
+      await connectGatt();
+      return true;
+    } catch (err) {
+      console.error("GATT connection failed:", err);
+      setPairStage("error");
+      setStatus({ text: "Couldn't connect — try again", kind: "disconnected" });
+      return false;
+    }
+  }, [connectGatt, scheduleReconnect]);
+
+  // Convenience one-step pair kept for backward compatibility.
+  const pair = useCallback(async () => {
+    const found = await scan();
+    if (!found) return false;
+    return connectSelected();
+  }, [scan, connectSelected]);
+
+  const cancelPairing = useCallback(() => {
+    if (status.kind === "connected") {
+      setPairStage("connected");
+      return;
+    }
+    manualDisconnectRef.current = true;
+    reconnectingRef.current = false;
+    setPairStage("idle");
+    setStatus({ text: "Not connected", kind: "disconnected" });
+  }, [status.kind]);
 
   const disconnect = useCallback(() => {
     manualDisconnectRef.current = true;
     reconnectingRef.current = false;
+    listenerBoundRef.current = false;
     try {
       if (deviceRef.current?.gatt?.connected) {
         deviceRef.current.gatt.disconnect();
@@ -146,6 +211,7 @@ export function useBleButton(onTrigger) {
     deviceRef.current = null;
     setBattery(null);
     setDeviceInfo({ name: null, id: null });
+    setPairStage("idle");
     setStatus({ text: "Not connected", kind: "disconnected" });
   }, []);
 
@@ -156,13 +222,17 @@ export function useBleButton(onTrigger) {
   return {
     supported,
     status,
+    pairStage,
     connected,
     connecting,
     battery,
     lowBattery,
     everConnected,
     deviceInfo,
+    scan,
+    connectSelected,
     pair,
+    cancelPairing,
     disconnect,
   };
 }

@@ -1,4 +1,4 @@
-"""SafeSignal backend.
+"""Selfty backend.
 
 Crisis path (must never regress):
   POST /trigger  — log, then call + SMS the caller's contacts via Twilio.
@@ -19,6 +19,7 @@ Design notes:
 from __future__ import annotations
 
 import asyncio
+import calendar
 import json
 import os
 from datetime import date, datetime, timezone
@@ -29,9 +30,11 @@ from datetime import datetime, timezone
 UTC = timezone.utc
 
 from dotenv import load_dotenv
+from email_validator import EmailNotValidError, validate_email
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, EmailStr, Field
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -54,7 +57,7 @@ from db import (
     CheckInSession,
     CheckInToken,
     DeviceToken,
-    JournalEntry,
+    PreAssessment,
     SessionLocal,
     TrustedContact,
     User,
@@ -134,15 +137,15 @@ def crisis_resources() -> list[dict]:
 # Spoken on the outbound call. Keep this plain-language, calm, and
 # non-clinical. Any wording change should be a deliberate, reviewed decision.
 VOICE_MESSAGE = (
-    "Hello. This is an automated message from Safe Signal. "
-    "Someone who trusts you pressed their Safe Signal button just now, "
+    "Hello. This is an automated message from Selfty. "
+    "Someone who trusts you pressed their Selfty button just now, "
     "and could use your support. Please reach out to them as soon as you can. "
-    "Repeating: your contact pressed their Safe Signal button and could use "
+    "Repeating: your contact pressed their Selfty button and could use "
     "your support. Please reach out to them soon."
 )
 
 SMS_MESSAGE = (
-    "SafeSignal: your contact pressed their SafeSignal button at {time} "
+    "Selfty: your contact pressed their Selfty button at {time} "
     "and could use your support. Please reach out to them soon.{location}"
 )
 
@@ -415,19 +418,21 @@ class ContactReorderPayload(BaseModel):
 
 class ProfileUpdatePayload(BaseModel):
     display_name: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    phone_number: Optional[str] = Field(default=None, max_length=30)
     timezone: Optional[str] = Field(default=None, min_length=1, max_length=64)
 
 
 class SignupPayload(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=8, max_length=200)
+    email: str
+    password: str
     display_name: str = Field(min_length=1, max_length=80)
+    phone_number: Optional[str] = Field(default=None, max_length=30)
     timezone: str = "Asia/Jakarta"
     contacts: list[ContactIn] = []   # skippable — see /auth/signup
 
 
 class SigninPayload(BaseModel):
-    email: EmailStr
+    email: str
     password: str
 
 
@@ -456,15 +461,11 @@ class AssessmentPayload(BaseModel):
     q6_past_3_months: Optional[bool] = None
 
 
-class JournalPayload(BaseModel):
-    body: str = Field(default="", max_length=20000)
-
-
 # --------------------------------------------------------------------------
 # App
 # --------------------------------------------------------------------------
 
-app = FastAPI(title="SafeSignal server")
+app = FastAPI(title="Selfty server")
 
 # Cookie auth means credentials cross the origin boundary, so "*" cannot ship.
 # Serve the PWA and this API from the same registrable domain.
@@ -510,6 +511,92 @@ def _set_session_cookie(response: Response, token: str) -> None:
 
 # ---- Auth -----------------------------------------------------------------
 
+def _add_months(d: date, months: int) -> date:
+    """Add calendar months while clamping day-of-month (e.g. Jan 31 + 1m -> Feb 28/29)."""
+    total = (d.year * 12 + (d.month - 1)) + months
+    year, month_zero = divmod(total, 12)
+    month = month_zero + 1
+    last_day = calendar.monthrange(year, month)[1]
+    return date(year, month, min(d.day, last_day))
+
+
+def _subscription_for(user: User) -> dict:
+    """Netflix-style active subscription metadata derived from account creation date.
+
+    All registered/signed-in Selfty accounts are assumed to hold an active,
+    on-time monthly subscription.
+    """
+    try:
+        tz = ZoneInfo(user.timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        tz = UTC
+
+    created = user.created_at or utcnow()
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    member_since = created.astimezone(tz).date()
+    today = user_local_date(user)
+
+    # Advance monthly cycle until strictly after today (at least +1 month from member_since).
+    months = 1
+    next_billing = _add_months(member_since, months)
+    while next_billing <= today:
+        months += 1
+        next_billing = _add_months(member_since, months)
+
+    return {
+        "status": "active",
+        "is_active": True,
+        "plan_name": "Selfty Basic",
+        "billing_cycle": "Monthly Plan",
+        "member_since": str(member_since),
+        "next_billing_date": str(next_billing),
+    }
+
+
+def _user_public(user: User) -> dict:
+    return {
+        "id": user.id,
+        "email": user.email,
+        "display_name": user.display_name,
+        "phone_number": user.phone_number,
+        "timezone": user.timezone,
+        "created_at": user.created_at.isoformat() if user.created_at else None,
+        "profile_completed": bool(user.profile_completed),
+        "pre_assessment_completed": bool(user.pre_assessment_completed),
+        "subscription": _subscription_for(user),
+    }
+
+
+def _auth_error(status_code: int, code: str, detail: str) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content={"code": code, "detail": detail})
+
+
+def _validate_and_normalize_email(raw: str) -> Optional[str]:
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return None
+    try:
+        return validate_email(cleaned, check_deliverability=False).normalized.lower()
+    except EmailNotValidError:
+        return None
+
+
+def _validate_password_rules(password: str) -> Optional[str]:
+    if (
+        not password
+        or len(password) < 8
+        or len(password) > 200
+        or not any(ch.isdigit() for ch in password)
+        or not any(not ch.isalnum() and not ch.isspace() for ch in password)
+    ):
+        return (
+            "Password must be at least 8 characters and include at least "
+            "1 number and 1 symbol."
+        )
+    return None
+
+
 @app.post("/auth/signup")
 def signup(
     payload: SignupPayload,
@@ -517,16 +604,34 @@ def signup(
     response: Response,
     db: Session = Depends(auth_mod.get_db),
 ):
-    auth_mod.rate_limit_auth(request, payload.email)
+    email = _validate_and_normalize_email(payload.email)
+    if not email:
+        return _auth_error(422, "invalid_email", "Please enter a valid e-mail address.")
 
-    email = payload.email.lower()
+    auth_mod.rate_limit_auth(request, email)
+
+    pw_err = _validate_password_rules(payload.password)
+    if pw_err:
+        return _auth_error(422, "weak_password", pw_err)
+
     if db.scalar(select(User).where(User.email == email)):
-        raise HTTPException(status_code=409, detail="That email is already registered.")
+        return _auth_error(
+            409,
+            "email_already_registered",
+            "This e-mail is already registered. Please log in instead.",
+        )
 
     try:
         ZoneInfo(payload.timezone)
     except (ZoneInfoNotFoundError, ValueError):
         raise HTTPException(status_code=422, detail="Unknown timezone.")
+
+    normalized_user_phone = None
+    if payload.phone_number is not None and payload.phone_number.strip():
+        try:
+            normalized_user_phone = normalize_e164(payload.phone_number)
+        except InvalidPhoneNumber as e:
+            raise HTTPException(status_code=422, detail=str(e))
 
     # Normalize every contact before creating anything, so a bad number doesn't
     # leave a half-made account behind.
@@ -542,7 +647,10 @@ def signup(
         email=email,
         password_hash=auth_mod.hash_password(payload.password),
         display_name=payload.display_name,
+        phone_number=normalized_user_phone,
         timezone=payload.timezone,
+        profile_completed=bool(normalized_user_phone),
+        pre_assessment_completed=False,
     )
     db.add(user)
     db.flush()
@@ -565,7 +673,7 @@ def signup(
 
     log_event("signup", {"user_id": user.id, "contacts": len(normalized)})
     return {
-        "user": {"id": user.id, "display_name": user.display_name, "email": user.email},
+        "user": _user_public(user),
         "device_token": device_token,
         "contacts_configured": len(normalized),
     }
@@ -578,21 +686,33 @@ def signin(
     response: Response,
     db: Session = Depends(auth_mod.get_db),
 ):
-    auth_mod.rate_limit_auth(request, payload.email)
+    email = _validate_and_normalize_email(payload.email)
+    if not email:
+        return _auth_error(422, "invalid_email", "Please enter a valid e-mail address.")
 
-    user = db.scalar(select(User).where(User.email == payload.email.lower()))
+    auth_mod.rate_limit_auth(request, email)
+
+    user = db.scalar(select(User).where(User.email == email))
     if user is None or user.deleted_at is not None:
-        auth_mod.dummy_verify()   # equalize timing; don't leak account existence
-        raise HTTPException(status_code=401, detail="Email or password is incorrect.")
+        auth_mod.dummy_verify()
+        return _auth_error(
+            401,
+            "account_not_registered",
+            "No account is registered with this e-mail address.",
+        )
     if not auth_mod.verify_password(user.password_hash, payload.password):
-        raise HTTPException(status_code=401, detail="Email or password is incorrect.")
+        return _auth_error(
+            401,
+            "incorrect_password",
+            "The password you entered is incorrect. Please try again.",
+        )
 
     token = auth_mod.issue_auth_session(db, user)   # fresh token on every sign-in
     _set_session_cookie(response, token)
     device_token = auth_mod.issue_device_token(db, user)
 
     return {
-        "user": {"id": user.id, "display_name": user.display_name, "email": user.email},
+        "user": _user_public(user),
         "device_token": device_token,
     }
 
@@ -618,12 +738,7 @@ def signout(
 
 @app.get("/me")
 def me(user: User = Depends(auth_mod.current_user)):
-    return {
-        "id": user.id,
-        "email": user.email,
-        "display_name": user.display_name,
-        "timezone": user.timezone,
-    }
+    return _user_public(user)
 
 
 @app.patch("/me")
@@ -637,19 +752,26 @@ def update_me(
         if not cleaned:
             raise HTTPException(status_code=422, detail="Display name cannot be empty.")
         user.display_name = cleaned
+    if payload.phone_number is not None:
+        if not payload.phone_number.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Phone number is required and cannot be blank.",
+            )
+        try:
+            user.phone_number = normalize_e164(payload.phone_number)
+        except InvalidPhoneNumber as e:
+            raise HTTPException(status_code=422, detail=str(e))
     if payload.timezone is not None:
         try:
             ZoneInfo(payload.timezone)
         except (ZoneInfoNotFoundError, ValueError):
             raise HTTPException(status_code=422, detail="Unknown timezone.")
         user.timezone = payload.timezone
+    if user.display_name and user.display_name.strip() and user.phone_number:
+        user.profile_completed = True
     db.commit()
-    return {
-        "id": user.id,
-        "email": user.email,
-        "display_name": user.display_name,
-        "timezone": user.timezone,
-    }
+    return _user_public(user)
 
 
 @app.delete("/me")
@@ -660,7 +782,7 @@ def delete_me(
 ):
     """Real deletion, not a soft delete — rows are gone, log lines are gone."""
     user_id = user.id
-    db.delete(user)   # cascades to contacts, sessions, assessments, journals
+    db.delete(user)   # cascades to contacts, pre-assessment, sessions, assessments
     db.commit()
     purge_user_from_log(user_id)
     response.delete_cookie(auth_mod.SESSION_COOKIE, path="/")
@@ -830,6 +952,71 @@ def delete_contact(
     return {"status": "deleted"}
 
 
+# ---- Pre-assessment (first-time onboarding after Sign Up) ------------------
+
+@app.get("/pre-assessment")
+def get_pre_assessment(
+    db: Session = Depends(auth_mod.get_db),
+    user: User = Depends(auth_mod.current_user),
+):
+    existing = db.scalar(select(PreAssessment).where(PreAssessment.user_id == user.id))
+    return {
+        "completed": bool(user.pre_assessment_completed),
+        "completed_at": str(existing.completed_at) if existing else None,
+    }
+
+
+@app.post("/pre-assessment")
+def submit_pre_assessment(
+    payload: AssessmentPayload,
+    db: Session = Depends(auth_mod.get_db),
+    user: User = Depends(auth_mod.current_user),
+):
+    existing = db.scalar(select(PreAssessment).where(PreAssessment.user_id == user.id))
+    if existing is not None:
+        if not user.pre_assessment_completed:
+            user.pre_assessment_completed = True
+            db.commit()
+        copy = RESULT_COPY[existing.risk_stage]
+        return {
+            "stage": existing.risk_stage,
+            "headline": copy["headline"],
+            "body": copy["body"],
+            "next_step": copy["next_step"],
+            "offer_reach_button": copy["offer_reach_button"],
+            "resources": crisis_resources(),
+            "pre_assessment_completed": True,
+            "already_completed": True,
+        }
+
+    answers = Answers(**payload.model_dump())
+    stage = risk_stage(answers)
+
+    db.add(
+        PreAssessment(
+            user_id=user.id,
+            answers=payload.model_dump(),
+            risk_stage=stage,
+        )
+    )
+    user.pre_assessment_completed = True
+    db.commit()
+
+    log_event("pre_assessment", {"user_id": user.id, "stage": stage})
+
+    copy = RESULT_COPY[stage]
+    return {
+        "stage": stage,                       # routing only — never shown as text
+        "headline": copy["headline"],
+        "body": copy["body"],
+        "next_step": copy["next_step"],       # "collect_contact" | "professional_help"
+        "offer_reach_button": copy["offer_reach_button"],
+        "resources": crisis_resources(),      # every stage, including "none"
+        "pre_assessment_completed": True,
+        "already_completed": False,
+    }
+
+
 # ---- Check-in --------------------------------------------------------------
 
 @app.get("/checkin/today")
@@ -971,24 +1158,6 @@ def submit_assessment(
     }
 
 
-@app.post("/sessions/{session_id}/journal")
-def submit_journal(
-    session_id: int,
-    payload: JournalPayload,
-    db: Session = Depends(auth_mod.get_db),
-    user: User = Depends(auth_mod.current_user),
-):
-    session = _owned_session(db, user, session_id)
-    row = db.scalar(select(JournalEntry).where(JournalEntry.session_id == session.id))
-    if row is None:
-        row = JournalEntry(session_id=session.id, body=payload.body)
-        db.add(row)
-    else:
-        row.body = payload.body    # editable after the fact
-    db.commit()
-    return {"status": "saved", "updated_at": str(row.updated_at)}
-
-
 @app.get("/sessions/{session_id}")
 def get_session(
     session_id: int,
@@ -997,13 +1166,23 @@ def get_session(
 ):
     session = _owned_session(db, user, session_id)
     a = db.scalar(select(Assessment).where(Assessment.session_id == session.id))
-    j = db.scalar(select(JournalEntry).where(JournalEntry.session_id == session.id))
+    result = None
+    if a is not None:
+        copy = RESULT_COPY[a.risk_stage]
+        result = {
+            "stage": a.risk_stage,
+            "headline": copy["headline"],
+            "body": copy["body"],
+            "next_step": copy["next_step"],
+            "offer_reach_button": copy["offer_reach_button"],
+            "resources": crisis_resources(),
+        }
     return {
         "id": session.id,
         "local_date": str(session.local_date),
         "completed": session.completed_at is not None,
         "has_assessment": a is not None,
-        "journal": j.body if j else "",
+        "result": result,
     }
 
 
@@ -1024,24 +1203,11 @@ def dashboard(
         .limit(14)
     ).all()
 
-    sessions = []
-    for s in recent:
-        j = db.scalar(select(JournalEntry).where(JournalEntry.session_id == s.id))
-        sessions.append(
-            {
-                "id": s.id,
-                "local_date": str(s.local_date),
-                "journal": j.body if j else "",
-            }
-        )
+    sessions = [{"id": s.id, "local_date": str(s.local_date)} for s in recent]
 
     # No streaks, no "you missed 3 days". A missed day is not a failure state.
     return {
-        "user": {
-            "display_name": user.display_name,
-            "email": user.email,
-            "timezone": user.timezone,
-        },
+        "user": _user_public(user),
         "today": {
             "local_date": str(today),
             "checked_in": today_session is not None,

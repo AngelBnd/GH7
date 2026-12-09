@@ -1,15 +1,16 @@
-/* The 3-3-3 grounding sequence: three things you can see, hear, then feel.
+/* Multimodal 3-3-3 Grounding sequence — aligned with Figma Grounding 1–12
+ * (nodes 62:278, 68:305, 69:362, 69:402) while preserving every safety rule:
  *
- * Visuals aligned with Figma (Grounding 1-12 & Finish), while strictly preserving
- * every non-negotiable safety guarantee:
- *   - Answers are NEVER judged (no "does not seem quite right").
- *   - "Let's try again" ONLY ever means the microphone didn't catch audio.
- *   - Typing is always equal to speech (speech requires network & isn't in Firefox).
- *   - The user is NEVER trapped (every step can be skipped at any moment).
- *   - Answers live purely in component state and are never persisted or sent.
+ *   - Supports BOTH speech (Web Speech API mic button) AND direct text input
+ *     equally, so someone who cannot speak out loud can type comfortably.
+ *   - Answers are NEVER judged (never tells a panicked user their answer is wrong).
+ *   - Audio error hints ONLY refer to microphone capture, never answer content.
+ *   - The user is NEVER trapped (every step has "Skip this one").
+ *   - Answers live purely in component state and are never sent or persisted.
+ *   - Immediately stops speech recognition when cancelled or unmounted.
  */
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSpeechInput } from "../hooks/useSpeechInput";
 import { MicIcon, WaveIcon } from "./Icons";
 
@@ -17,19 +18,19 @@ const STEPS = [
   {
     id: "see",
     title: "Look Around!",
-    prompt: "Name 3 things you can see",
+    prompt: "Name 3 things you can see!",
     placeholder: ["Something you can see…", "And another…", "One more…"],
   },
   {
     id: "hear",
     title: "Listen Carefully!",
-    prompt: "Name 3 things you can hear",
+    prompt: "Name 3 things you can hear!",
     placeholder: ["Something you can hear…", "And another…", "One more…"],
   },
   {
     id: "feel",
     title: "Feel It!",
-    prompt: "Name 3 things you can feel",
+    prompt: "Name 3 things you can feel!",
     placeholder: ["Something you can feel…", "And another…", "One more…"],
   },
 ];
@@ -43,13 +44,20 @@ function splitTranscript(transcript) {
     .filter(Boolean);
 }
 
-export default function GroundingSequence({ lang, onComplete }) {
+export default function GroundingSequence({
+  lang,
+  calmed = false,
+  onStepAdvance,
+  onComplete,
+}) {
   const [stepIndex, setStepIndex] = useState(0);
-  const [answers, setAnswers] = useState(() => STEPS.map(() => Array(SLOTS).fill("")));
+  const [answers, setAnswers] = useState(() =>
+    STEPS.map(() => Array(SLOTS).fill(""))
+  );
   const [praise, setPraise] = useState(false);
-  const [done, setDone] = useState(false);
   const [nudge, setNudge] = useState(null);
   const inputRefs = useRef([]);
+  const praiseTimerRef = useRef(null);
 
   const step = STEPS[stepIndex];
   const current = answers[stepIndex] || [];
@@ -89,37 +97,59 @@ export default function GroundingSequence({ lang, onComplete }) {
 
   const speech = useSpeechInput({ onTranscript: handleTranscript, lang });
 
+  // Immediately stop microphone & timers if the user cancels the alert.
+  useEffect(() => {
+    if (calmed) {
+      speech.stop();
+      if (praiseTimerRef.current) {
+        clearTimeout(praiseTimerRef.current);
+        praiseTimerRef.current = null;
+      }
+    }
+  }, [calmed, speech]);
+
+  useEffect(
+    () => () => {
+      if (praiseTimerRef.current) clearTimeout(praiseTimerRef.current);
+    },
+    []
+  );
+
   // Non-judgmental mic feedback ONLY about audio capture, never answer content.
   const micMessage = useMemo(() => {
     if (speech.listening) return "Listening… say them out loud.";
     if (speech.error === "no-speech")
-      return "Hmm, I didn't catch that. Let's try again — or type it instead.";
+      return "Didn't catch audio — try the mic again, or type above.";
     if (speech.error === "not-allowed")
-      return "The microphone is blocked, so typing it is. That works just as well.";
+      return "Microphone is blocked — typing above works just as well.";
     if (speech.error && speech.error !== "aborted")
-      return "The microphone isn't working right now. You can type instead.";
+      return "Microphone isn't available right now — you can type above.";
     return null;
   }, [speech.listening, speech.error]);
 
   const advance = useCallback(() => {
+    speech.stop();
     setNudge(null);
+    if (onStepAdvance) onStepAdvance();
+
     if (stepIndex >= STEPS.length - 1) {
-      setDone(true);
       if (onComplete) onComplete();
       return;
     }
+
     setPraise(true);
-    setTimeout(() => {
+    praiseTimerRef.current = setTimeout(() => {
       setPraise(false);
       setStepIndex((i) => i + 1);
-    }, 900);
-  }, [stepIndex, onComplete]);
+      praiseTimerRef.current = null;
+    }, 850);
+  }, [stepIndex, onComplete, onStepAdvance, speech]);
 
   const onNext = useCallback(() => {
     if (filledCount < SLOTS) {
       const remaining = SLOTS - filledCount;
       setNudge(
-        `Take your time — ${remaining} more when you're ready. Or skip ahead, that's fine too.`
+        `Take your time — ${remaining} more when you're ready, or skip ahead.`
       );
       const firstEmpty = current.findIndex((v) => !v.trim());
       if (firstEmpty >= 0) inputRefs.current[firstEmpty]?.focus();
@@ -128,41 +158,18 @@ export default function GroundingSequence({ lang, onComplete }) {
     advance();
   }, [filledCount, current, advance]);
 
-  if (done) {
-    return (
-      <section className="grounding-seq" aria-live="polite">
-        <p className="seq-title">You're All Set!</p>
-        <p className="seq-done">
-          You just brought yourself back to the room. If it helped, you can go
-          through it again any time.
-        </p>
-        <button
-          type="button"
-          className="btn btn-white btn-sm"
-          onClick={() => {
-            setAnswers(STEPS.map(() => Array(SLOTS).fill("")));
-            setStepIndex(0);
-            setDone(false);
-          }}
-        >
-          Go through it again
-        </button>
-      </section>
-    );
-  }
-
   if (praise) {
     return (
-      <section className="grounding-seq" aria-live="polite">
-        <p className="seq-title">Perfect!</p>
-        <p className="seq-sub">Next one.</p>
+      <section className="support-stage-body" aria-live="polite">
+        <h1 className="support-stage-title">Well Done!</h1>
+        <p className="support-stage-prompt">Moving to the next sense…</p>
       </section>
     );
   }
 
   return (
-    <section className="grounding-seq">
-      <ol className="seq-progress" aria-label="Grounding progress">
+    <section className="support-stage-body support-grounding-body">
+      <ol className="seq-progress" aria-label="Grounding sense progress">
         {STEPS.map((s, i) => (
           <li
             key={s.id}
@@ -174,15 +181,16 @@ export default function GroundingSequence({ lang, onComplete }) {
         ))}
       </ol>
 
-      <h2 className="seq-title">{step.title}</h2>
-      <p className="seq-prompt">{step.prompt}</p>
+      <h1 className="support-stage-title support-grounding-title">{step.title}</h1>
+      <p className="support-stage-prompt support-grounding-prompt">{step.prompt}</p>
 
-      <div className="seq-slots">
+      {/* Text inputs are always visible and equal to speech input */}
+      <div className="grounding-inputs">
         {current.map((value, slot) => (
           <input
             key={`${step.id}-${slot}`}
             ref={(el) => (inputRefs.current[slot] = el)}
-            className="seq-input"
+            className="grounding-slot-input"
             type="text"
             value={value}
             placeholder={step.placeholder[slot]}
@@ -193,37 +201,40 @@ export default function GroundingSequence({ lang, onComplete }) {
         ))}
       </div>
 
-      {/* Speech is offered as a Figma circular mic button, never required. */}
+      {/* Circular Figma mic button (nodes 85:56 / 242:1313) when Web Speech is supported */}
       {speech.supported && (
-        <div className="seq-mic-wrap">
+        <div className="grounding-mic-wrap">
           <button
             type="button"
-            className={`seq-mic${speech.listening ? " listening" : ""}`}
+            className={`grounding-mic-btn${speech.listening ? " listening" : ""}`}
             onClick={speech.listening ? speech.stop : speech.start}
             aria-label={
-              speech.listening ? "Stop listening" : "Say your answers out loud"
+              speech.listening ? "Stop listening" : "Speak your answers aloud"
             }
           >
-            {speech.listening ? <WaveIcon size={28} /> : <MicIcon size={28} />}
+            {speech.listening ? <WaveIcon size={34} /> : <MicIcon size={34} />}
           </button>
-          <p className="seq-mic-hint">
-            {micMessage || "Tap to say them out loud, or just type."}
+          <p className="grounding-mic-hint">
+            {micMessage || "Tap the mic to speak, or type above."}
           </p>
         </div>
       )}
 
       {nudge && (
-        <p className="seq-nudge" role="status">
+        <p className="grounding-nudge" role="status">
           {nudge}
         </p>
       )}
 
-      <div className="seq-actions">
-        <button type="button" className="btn btn-primary" onClick={onNext}>
-          {stepIndex === STEPS.length - 1 ? "Done" : "Next"}
+      <div className="grounding-actions">
+        <button type="button" className="btn btn-primary grounding-next-btn" onClick={onNext}>
+          {stepIndex === STEPS.length - 1 ? "Finish" : "Next"}
         </button>
-        {/* Never trapped. */}
-        <button type="button" className="btn btn-quiet" onClick={advance}>
+        <button
+          type="button"
+          className="support-skip-link"
+          onClick={advance}
+        >
           Skip this one
         </button>
       </div>

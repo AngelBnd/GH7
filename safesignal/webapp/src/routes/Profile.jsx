@@ -1,44 +1,64 @@
-/* Profile & Settings tab (Figma Profile 62:79).
+/* Profile & Settings tab — aligned with Figma Profile (node 62:79).
  *
- * - Logout revokes auth sessions ONLY; the long-lived device token survives so
- *   the physical button keeps working even while signed out.
- * - Unpair explicitly revokes the device token and disconnects BLE.
- * - Delete Account calls DELETE /me (real purge of DB rows + events.log).
+ * - Hero card displays Display Name + active subscriber Star Badge (337:441),
+ *   email, phone number, and a link to the dedicated Edit Profile page (/profile/edit).
+ * - Emergency Support, Subscription (Netflix-style membership & billing), and
+ *   About App use smooth, tidy English accordions/dropdowns.
+ * - Logout revokes auth sessions ONLY; the BLE link and device token stay
+ *   active so emergency alerts from the ring still work even while signed out.
  */
 
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import AuthModal from "../components/AuthModal";
 import MobileShell from "../components/MobileShell";
 import {
   ChevronRightIcon,
   EditIcon,
   LogoutIcon,
+  PhoneIcon,
+  StarBadgeIcon,
 } from "../components/Icons";
 import { api } from "../api";
-import { DEVICE_TOKEN_KEY } from "../config";
+import { DEFAULT_RESOURCES, DEVICE_TOKEN_KEY } from "../config";
 import { useApp } from "../context/AppContext";
 
-const ZONES = [
-  { value: "Asia/Jakarta", label: "Jakarta (WIB)" },
-  { value: "Asia/Makassar", label: "Makassar (WITA)" },
-  { value: "Asia/Jayapura", label: "Jayapura (WIT)" },
-  { value: "UTC", label: "UTC" },
-];
+const HOSPITAL_MAPS_URL =
+  "https://www.google.com/maps/search/?api=1&query=hospital+near+me";
+
+function formatMembershipDate(isoDate) {
+  if (!isoDate) return "—";
+  const parts = String(isoDate).slice(0, 10).split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return isoDate;
+  const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  return new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(d);
+}
 
 export default function Profile() {
   const navigate = useNavigate();
-  const { ble, prefs, updatePrefs } = useApp();
+  const location = useLocation();
+  const { ble, prefs, updatePrefs, clearAuth } = useApp();
 
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState(false);
-  const [nameInput, setNameInput] = useState("");
-  const [tzInput, setTzInput] = useState("Asia/Jakarta");
-  const [showAbout, setShowAbout] = useState(false);
+  const [openSection, setOpenSection] = useState(null); // null | "emergency" | "subscription" | "about"
+  const [languageModalOpen, setLanguageModalOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [statusMsg, setStatusMsg] = useState(null);
+  const [statusMsg, setStatusMsg] = useState(location.state?.statusMsg || null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+
+  // Clear one-shot route state message after capturing it so refresh doesn't replay it.
+  useEffect(() => {
+    if (location.state?.statusMsg) {
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location.pathname, location.state, navigate]);
 
   useEffect(() => {
     let active = true;
@@ -46,8 +66,6 @@ export default function Profile() {
       .then((me) => {
         if (!active) return;
         setUser(me);
-        setNameInput(me.display_name || "");
-        setTzInput(me.timezone || "Asia/Jakarta");
         setLoading(false);
       })
       .catch(() => {
@@ -60,24 +78,9 @@ export default function Profile() {
     };
   }, []);
 
-  async function saveProfile(e) {
-    e.preventDefault();
-    setError(null);
-    setStatusMsg(null);
-    setBusy(true);
-    try {
-      const updated = await api("/me", {
-        method: "PATCH",
-        body: { display_name: nameInput.trim(), timezone: tzInput },
-      });
-      setUser(updated);
-      setEditing(false);
-      setStatusMsg("Profile updated.");
-    } catch (err) {
-      setError(err.message || "Couldn't update profile.");
-    } finally {
-      setBusy(false);
-    }
+  function toggleSection(name) {
+    setOpenSection((prev) => (prev === name ? null : name));
+    if (name !== "about") setConfirmDelete(false);
   }
 
   async function signOut() {
@@ -86,7 +89,9 @@ export default function Profile() {
     } catch {
       /* already signed out */
     }
-    // Device token intentionally survives — the panic button must keep working.
+    // Clear auth session only; keep BLE & device token active so emergency ring
+    // alerts still work even while signed out (unpair explicitly in About App).
+    clearAuth();
     navigate("/signin", { replace: true });
   }
 
@@ -110,12 +115,23 @@ export default function Profile() {
       await api("/me", { method: "DELETE" });
       localStorage.removeItem(DEVICE_TOKEN_KEY);
       ble.disconnect();
-      navigate("/welcome", { replace: true });
+      clearAuth();
+      navigate("/", { replace: true });
     } catch (err) {
       setError(err.message || "Couldn't delete account.");
       setBusy(false);
     }
   }
+
+  const subscription = user?.subscription || {
+    status: "active",
+    is_active: true,
+    plan_name: "Selfty Basic",
+    billing_cycle: "Monthly Plan",
+    member_since: null,
+    next_billing_date: null,
+  };
+  const hotline = DEFAULT_RESOURCES[0];
 
   return (
     <MobileShell showNav tone="gradient">
@@ -127,20 +143,30 @@ export default function Profile() {
         </p>
       ) : user ? (
         <section className="profile-hero-card">
-          <h2 className="profile-hero-name">{user.display_name}</h2>
+          <div className="profile-hero-name-row">
+            <h2 className="profile-hero-name">{user.display_name}</h2>
+            {subscription.is_active && (
+              <span
+                className="profile-star-badge"
+                title="Active Subscription"
+                aria-label="Active Subscription"
+              >
+                <StarBadgeIcon size={17} />
+              </span>
+            )}
+          </div>
           <span className="profile-hero-email">{user.email}</span>
-          <button
-            type="button"
+          {user.phone_number && (
+            <span className="profile-hero-phone">{user.phone_number}</span>
+          )}
+          <Link
+            to="/profile/edit"
             className="profile-edit-pill"
-            onClick={() => {
-              setEditing((v) => !v);
-              setError(null);
-              setStatusMsg(null);
-            }}
+            style={{ textDecoration: "none" }}
           >
             <EditIcon size={13} />
-            <span>{editing ? "Close Editor" : "Edit Profile"}</span>
-          </button>
+            <span>Edit Profile</span>
+          </Link>
         </section>
       ) : (
         <section className="profile-hero-card">
@@ -152,52 +178,16 @@ export default function Profile() {
               color: "rgba(255,255,255,0.9)",
             }}
           >
-            Your panic button and grounding tools always work without signing in.
+            Your Selfty Ring alerts and calming tools stay accessible even when
+            signed out.
           </p>
-          <Link to="/signin" className="profile-edit-pill" style={{ textDecoration: "none" }}>
+          <Link
+            to="/signin"
+            className="profile-edit-pill"
+            style={{ textDecoration: "none" }}
+          >
             Sign In / Create Account
           </Link>
-        </section>
-      )}
-
-      {editing && user && (
-        <section className="soft-card">
-          <h2>Edit Profile</h2>
-          <form onSubmit={saveProfile}>
-            <label className="selfty-field">
-              <span className="selfty-field-label">Display Name</span>
-              <div className="selfty-input-wrap">
-                <input
-                  className="selfty-input"
-                  type="text"
-                  value={nameInput}
-                  onChange={(e) => setNameInput(e.target.value)}
-                  required
-                />
-              </div>
-            </label>
-            <label className="selfty-field">
-              <span className="selfty-field-label">Time Zone</span>
-              <div className="selfty-input-wrap">
-                <select
-                  className="selfty-select"
-                  value={tzInput}
-                  onChange={(e) => setTzInput(e.target.value)}
-                >
-                  {ZONES.map((z) => (
-                    <option key={z.value} value={z.value}>
-                      {z.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </label>
-            <div className="stack">
-              <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
-                {busy ? "Saving…" : "Save Changes"}
-              </button>
-            </div>
-          </form>
         </section>
       )}
 
@@ -212,126 +202,292 @@ export default function Profile() {
         </p>
       )}
 
-      {/* Menu rows matching Figma 62:79 */}
+      {/* 5 Menu rows strictly matching Figma Profile (node 62:79) */}
       <div className="profile-menu-list">
-        <Link to="/help" className="profile-menu-row">
-          <span>Emergency Support</span>
-          <ChevronRightIcon size={18} />
-        </Link>
+        {/* 1. Emergency Support — English Accordion */}
+        <div
+          className={`profile-accordion${openSection === "emergency" ? " open" : ""}`}
+        >
+          <button
+            type="button"
+            className="profile-menu-row profile-accordion-trigger"
+            aria-expanded={openSection === "emergency"}
+            aria-controls="panel-emergency-support"
+            onClick={() => toggleSection("emergency")}
+          >
+            <span>Emergency Support</span>
+            <span className="profile-accordion-chevron" aria-hidden="true">
+              <ChevronRightIcon size={18} />
+            </span>
+          </button>
 
-        <Link to="/activities" className="profile-menu-row">
-          <span>Calming Activities</span>
-          <ChevronRightIcon size={18} />
-        </Link>
+          <div
+            id="panel-emergency-support"
+            className="profile-accordion-collapse"
+            hidden={openSection !== "emergency"}
+          >
+            <div className="profile-accordion-body">
+              <p className="profile-accordion-text">
+                Selfty provides grounding exercises and alerts your trusted
+                contacts, but it is not a substitute for trained medical care.
+                If you feel unsafe, reach out for immediate professional help.
+              </p>
 
+              <a
+                href={`tel:${hotline.tel}`}
+                className="profile-hotline-card"
+                aria-label={`Call ${hotline.label}`}
+              >
+                <span className="profile-hotline-icon" aria-hidden="true">
+                  <PhoneIcon size={16} />
+                </span>
+                <span className="profile-hotline-info">
+                  <strong>Call {hotline.label}</strong>
+                  <span>National crisis support — press 8 after connecting.</span>
+                </span>
+              </a>
+
+              <div className="profile-accordion-actions">
+                <a
+                  href={HOSPITAL_MAPS_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn btn-primary btn-sm"
+                >
+                  Find a Hospital Near You
+                </a>
+                <Link to="/help" className="btn btn-soft btn-sm">
+                  Open Support Resources
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 2. Language — English-only modal notice */}
         <button
           type="button"
           className="profile-menu-row"
-          onClick={() =>
-            updatePrefs({
-              language: prefs.language === "en-US" ? "id-ID" : "en-US",
-            })
-          }
+          onClick={() => setLanguageModalOpen(true)}
         >
           <span>Language</span>
           <span className="profile-menu-right">
-            <span>{prefs.language === "id-ID" ? "Bahasa Indonesia" : "English"}</span>
+            <span>English</span>
             <ChevronRightIcon size={18} />
           </span>
         </button>
 
+        {/* 3. Sound Effects — Toggle switch */}
         <button
           type="button"
+          role="switch"
+          aria-checked={prefs.soundEffects}
+          aria-label="Sound Effects"
           className="profile-menu-row"
           onClick={() => updatePrefs({ soundEffects: !prefs.soundEffects })}
         >
           <span>Sound Effects</span>
-          <span className="profile-menu-right">
-            <span>{prefs.soundEffects ? "On" : "Off"}</span>
-            <ChevronRightIcon size={18} />
+          <span
+            className={`toggle-switch${prefs.soundEffects ? " on" : ""}`}
+            aria-hidden="true"
+          >
+            <span className="toggle-switch-thumb" />
           </span>
         </button>
 
-        <button
-          type="button"
-          className="profile-menu-row"
-          onClick={() => setShowAbout((v) => !v)}
-        >
-          <span>About App</span>
-          <ChevronRightIcon size={18} />
-        </button>
-      </div>
-
-      {showAbout && (
-        <section className="soft-card">
-          <h2>About Selfty</h2>
-          <p>
-            Selfty pairs a physical BLE button with instant, offline-first
-            grounding and a fast path to human support. Grounding answers never
-            leave your device, and your journals are never analyzed.
-          </p>
-          <p>
-            Web Bluetooth pairing requires Chrome or Edge on desktop or Android.
-            On Safari/iOS, use the on-screen support button anytime.
-          </p>
-          <div className="stack">
+        {/* 4. Subscription — Netflix-style Membership & Billing Accordion */}
+        {user && (
+          <div
+            className={`profile-accordion${openSection === "subscription" ? " open" : ""}`}
+          >
             <button
               type="button"
-              className="btn btn-soft btn-sm"
-              onClick={unpairDevice}
+              className="profile-menu-row profile-accordion-trigger"
+              aria-expanded={openSection === "subscription"}
+              aria-controls="panel-subscription"
+              onClick={() => toggleSection("subscription")}
             >
-              Unpair Ring &amp; Clear Device Token
+              <span>Subscription</span>
+              <span className="profile-menu-right">
+                <span className="sub-active-chip">
+                  <StarBadgeIcon size={12} color="#F5A623" />
+                  <span>Active</span>
+                </span>
+                <span className="profile-accordion-chevron" aria-hidden="true">
+                  <ChevronRightIcon size={18} />
+                </span>
+              </span>
             </button>
-            {user && !confirmDelete && (
-              <button
-                type="button"
-                className="btn btn-danger-soft btn-sm"
-                onClick={() => setConfirmDelete(true)}
-              >
-                Delete Account Permanently
-              </button>
-            )}
-            {user && confirmDelete && (
-              <div className="notice-banner" style={{ textAlign: "left" }}>
-                <p style={{ margin: "0 0 8px", color: "#cd0000", fontWeight: 600 }}>
-                  This permanently deletes your account, contacts, assessments,
-                  journals, and audit log lines.
+
+            <div
+              id="panel-subscription"
+              className="profile-accordion-collapse"
+              hidden={openSection !== "subscription"}
+            >
+              <div className="profile-accordion-body sub-panel-body">
+                <div className="sub-member-banner">
+                  <span className="sub-member-badge">
+                    <StarBadgeIcon size={14} color="#FFD859" />
+                    <span>Active Member</span>
+                  </span>
+                  <span className="sub-member-since-pill">
+                    Member since {formatMembershipDate(subscription.member_since)}
+                  </span>
+                </div>
+
+                <dl className="sub-detail-list">
+                  <div className="sub-detail-row">
+                    <dt>Status</dt>
+                    <dd className="sub-status-val">
+                      <StarBadgeIcon size={14} color="#F5A623" />
+                      <span>Active</span>
+                    </dd>
+                  </div>
+                  <div className="sub-detail-row">
+                    <dt>Current Plan</dt>
+                    <dd>
+                      <strong>{subscription.plan_name}</strong>
+                      <span className="sub-detail-sub">
+                        {" "}
+                        · {subscription.billing_cycle}
+                      </span>
+                    </dd>
+                  </div>
+                  <div className="sub-detail-row">
+                    <dt>Member Since</dt>
+                    <dd>{formatMembershipDate(subscription.member_since)}</dd>
+                  </div>
+                  <div className="sub-detail-row">
+                    <dt>Next Billing Date</dt>
+                    <dd>{formatMembershipDate(subscription.next_billing_date)}</dd>
+                  </div>
+                </dl>
+
+                <p className="sub-footnote">
+                  Your Selfty membership is active and paid on time. Selfty Ring
+                  alerts, daily check-ins, and emergency contacts remain enabled.
                 </p>
-                <div className="stack">
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 5. About App — English Accordion */}
+        <div
+          className={`profile-accordion${openSection === "about" ? " open" : ""}`}
+        >
+          <button
+            type="button"
+            className="profile-menu-row profile-accordion-trigger"
+            aria-expanded={openSection === "about"}
+            aria-controls="panel-about-app"
+            onClick={() => toggleSection("about")}
+          >
+            <span>About App</span>
+            <span className="profile-accordion-chevron" aria-hidden="true">
+              <ChevronRightIcon size={18} />
+            </span>
+          </button>
+
+          <div
+            id="panel-about-app"
+            className="profile-accordion-collapse"
+            hidden={openSection !== "about"}
+          >
+            <div className="profile-accordion-body">
+              <p className="profile-accordion-text">
+                Selfty pairs a physical BLE ring button with instant,
+                offline-first calming exercises and a direct path to trusted
+                human support. Your grounding responses stay private on your
+                device.
+              </p>
+              <p className="profile-accordion-text">
+                Web Bluetooth pairing works on Chrome or Edge (desktop and
+                Android). On Safari or iOS, you can launch calming support from
+                the screen anytime.
+              </p>
+
+              <div className="profile-accordion-actions">
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  onClick={unpairDevice}
+                >
+                  Unpair Ring &amp; Clear Device Token
+                </button>
+
+                {user && !confirmDelete && (
                   <button
                     type="button"
                     className="btn btn-danger-soft btn-sm"
-                    disabled={busy}
-                    onClick={deleteAccount}
+                    onClick={() => setConfirmDelete(true)}
                   >
-                    {busy ? "Deleting…" : "Confirm Permanent Delete"}
+                    Delete Account Permanently
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-white btn-sm"
-                    onClick={() => setConfirmDelete(false)}
-                  >
-                    Keep Account
-                  </button>
-                </div>
+                )}
+
+                {user && confirmDelete && (
+                  <div className="notice-banner" style={{ textAlign: "left" }}>
+                    <p
+                      style={{
+                        margin: "0 0 8px",
+                        color: "#cd0000",
+                        fontWeight: 600,
+                      }}
+                    >
+                      This permanently deletes your account, contacts,
+                      assessments, and audit log entries.
+                    </p>
+                    <div className="stack">
+                      <button
+                        type="button"
+                        className="btn btn-danger-soft btn-sm"
+                        disabled={busy}
+                        onClick={deleteAccount}
+                      >
+                        {busy ? "Deleting…" : "Confirm Permanent Delete"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-white btn-sm"
+                        onClick={() => setConfirmDelete(false)}
+                      >
+                        Keep Account
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
+            </div>
           </div>
-        </section>
-      )}
+        </div>
+      </div>
 
       {user && (
         <div>
-          <button type="button" className="profile-logout-pill" onClick={signOut}>
+          <button
+            type="button"
+            className="profile-logout-pill"
+            onClick={signOut}
+          >
             <LogoutIcon size={15} />
             <span>Logout</span>
           </button>
           <p className="fine-print">
-            Signing out won't stop your ring from working — it stays paired to
-            this browser unless you unpair it in About App.
+            Your Selfty Ring stays connected and ready to send emergency alerts
+            even when you're signed out. You can unpair it anytime in About App.
           </p>
         </div>
       )}
+
+      <AuthModal
+        open={languageModalOpen}
+        tone="info"
+        title="Language"
+        message="Only English is available for now. More languages will be supported in a future update."
+        closeLabel="Got it"
+        onClose={() => setLanguageModalOpen(false)}
+      />
     </MobileShell>
   );
 }
